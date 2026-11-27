@@ -7,23 +7,46 @@
   };
 
   Lampa.Lang.add({
-    lampac_sisiname: {
-      ru: 'Клубничка',
-      en: 'Strawberry',
-      uk: 'Полуничка',
-      zh: '草莓'
+    pisi_name: {
+      ru: 'Клубничка 18+',
+      en: 'Strawberry 18+',
+      uk: 'Полуничка 18+',
+      zh: '草莓 18+'
     }
   });
 
+  var PLUGIN_ICON = '<svg width="200" height="200" viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%">' +
+    '<path fill="currentColor" fill-rule="evenodd" d="' +
+    'M87.2 185.6C81 185.3 59.1 183.8 53.2 183.3C40.4 182 31.2 177.7 22.6 168.9C11.4 157.5 6.5 144.4 8.3 130.6C9.4 122.8 11.3 118.3 19.8 103.4C23.7 96.6 26.4 91.9 29.2 86.8C40.4 66.2 49.3 54.7 61 45.3C72.2 36.4 85.7 30.7 99.2 29.3C101.3 29 108.1 29.1 109.9 29.4C110.5 29.5 111 29.5 111.1 29.5C111.2 29.4 111 28.3 110.6 27C109.5 22.5 109.1 17.8 109.8 16.6C111 14.1 113.8 13.6 115.7 15.4C116 15.7 117.1 17.1 ' +
+    '118.2 18.4C124 25.2 128.5 28.4 137.7 32.3C139.2 32.9 140.9 33.7 141.5 34L142.6 34.6L142.9 34.2C143.1 34 143.8 33.1 144.5 32.2C146.8 29 150.3 26 153.5 24.3C159.3 21.4 165.6 21.3 166.4 24.3C166.7 25.3 166.4 26 164.6 28.2C160.7 33.3 158.9 38.3 158.6 44.8C158.4 50 159.7 54.9 162.7 59.8C163.4 61.1 163.6 61.2 164.1 60.4C166.9 54.9 170.8 50.5 176.2 46.9C182.8 42.5 189.9 40.8 191.5 43.2C192.4 44.6 192.3 4' +
+    '6.3 191.2 47.3C190.7 47.9 190.2 48.1 188.3 48.7C180.2 51.2 173.6 56.7 170 64C168.5 67 168.5 66.8 169.3 67.8C171.5 70.4 173.6 74.8 174.9 79.4C175.6 81.8 175.7 82.2 177.1 88.7C178.8 96.3 179.7 99.2 182.2 103.8C186.5 112.1 187.9 116.9 187.9 123.2C187.9 128.8 186.3 135.4 184.4 137.6C183.1 139.1 180.8 139 179.8 137.4C179.6 137.1 179.4 136.1 179.2 135.1C178.8 132.6 178.2 130.7 177.3 128.8C176 126.2 175.' +
+    '2 125.5 174.9 126.9C173.7 133.4 168.7 143.8 163.2 151.4C152.6 166.2 140 176.2 126.5 180.9C115 184.9 103.1 186.4 87.2 185.6ZM103.9 179.1C113.6 178.4 121.1 176.6 129 172.9C145.3 165.3 161.9 145.7 167.8 127.2C169.1 122.9 169.6 120.2 169.1 119.9C168.5 119.4 168.2 119.6 167.2 121C163 127.1 152.9 133.8 150.2 132.4C148.6 131.6 148.6 130.7 150.1 126.6C152.4 120.5 152.9 117.3 152.3 111.7C151.7 106.2 151.5 ' +
+    '103.7 151.5 100.1C151.5 95.9 151.7 96.1 149.4 97.2C144.2 99.6 139.8 100.5 130.7 100.9C123.7 101.2 123.7 101.2 123 100.7C121.4 99.7 121.4 98.6 123 95.3C123.7 93.9 124.7 91.6 125.2 90.1C127.3 84.1 128.5 81.5 130.5 78.7C131.9 76.9 134.3 74.4 136.1 73C137 72.4 137.6 71.8 137.6 71.6C137.6 71.2 134.4 68.8 132.2 67.5C126 63.9 118 61.4 110.5 60.6C108.6 60.4 108.2 60.3 107.6 59.9C105.8 58.7 106.1 56.5 108.' +
+    '5 54.5C111.5 51.9 116.6 49.4 120.6 48.4C122.4 47.9 122.4 47.8 121.3 46.6C119.2 44.3 116.9 41.2 115.1 38L114.5 36.8L112.9 36.5C97.7 32.9 79.2 38.6 63.5 51.7C54.6 59.2 44.7 72.2 37.2 86.5C32 96.3 31.1 97.8 27 104.6C22.2 112.4 19.1 118.3 17.2 123.2C14.3 130.4 14 138.6 16.1 146.2C20.2 160.2 34.3 173.2 48.5 176.1C51.2 176.7 56.3 177.1 68.4 177.9C71.2 178.1 73.9 178.3 74.3 178.4C76.1 178.6 84.3 179.1 91' +
+    '.4 179.4C93.6 179.5 101.3 179.3 103.9 179.1ZM90.2 171.7C86.8 170.1 87.9 165.1 91.6 165.1C93.3 165.1 94.3 165.6 95 166.8C96.6 170 93.3 173.3 90.2 171.7ZM128.8 167.8C127.6 167 127.1 166 127.2 164.6C127.4 160.1 134.4 160.3 134.4 164.8C134.4 167.7 131.2 169.4 128.8 167.8ZM54.2 167.5C50.7 165.9 51.8 160.8 55.7 160.8C57.4 160.8 58.7 161.7 59.2 163.4C60 166.2 57 168.7 54.2 167.5ZM74.3 158.4C72.9 157.5 72' +
+    '.4 156.3 72.7 154.7C73.1 152.3 75.8 151.2 78.1 152.4C79.6 153.1 80.3 155.5 79.4 157.1C78.5 158.8 76 159.5 74.3 158.4ZM111.7 158.5C109.2 158 108 155.2 109.4 153.1C111 150.8 114.5 151 115.7 153.5C117 156.2 114.6 159.2 111.7 158.5ZM32.3 157.4C28.5 155.4 30.8 149.7 35 150.9C37.2 151.5 38.1 153.4 37.4 155.5C36.7 157.5 34.3 158.4 32.3 157.4ZM142 147.7C138.6 145.8 140.1 140.9 144 141.1C148.7 141.4 148.4 ' +
+    '148.1 143.7 148.1C143 148.1 142.5 148 142 147.7ZM43.1 143.6C38.9 141.8 40.9 135.7 45.3 136.8C48.5 137.6 49 141.9 46 143.4C45 143.9 43.9 143.9 43.1 143.6ZM90.1 142C80.8 140.5 75.2 135.1 75.2 127.6C75.2 122.7 77.4 118.9 81.5 116.5C82.9 115.7 82.9 115.7 81.1 114.4C75.7 110.3 75.8 102 81.3 97.3C88.2 91.4 102.5 91.7 108.2 97.7C112.7 102.4 112.1 111 107 114.5C105.7 115.3 105.8 115.4 107.3 116.2C110.4 11' +
+    '7.8 112.3 120.2 113.2 123.6C113.7 125.2 113.7 129.2 113.2 130.9C111.7 136.4 107.2 140.3 100.3 141.8C98.1 142.2 92.4 142.4 90.1 142ZM61.6 141.7C60.1 141.4 58.3 140.1 57.7 139C56.9 137.7 56.9 137 57 125.9C57.2 114.8 57.3 110.6 57.2 110.2C57.2 109.9 56.8 110 54.5 111.2C51.7 112.8 50.7 113.1 49.2 113.1C46.3 113.1 44.4 111.1 44.2 107.9C44.1 104.7 45.1 103.4 49.2 101.2C50.7 100.5 53.8 98.8 56.2 97.5C62.' +
+    '6 94 62.8 94 64.2 93.7C67.8 93.2 70.7 94.7 71.6 97.5L72 98.6L71.9 111.9C71.6 138.7 71.7 137.6 69.9 139.6C68.1 141.5 64.6 142.4 61.6 141.7ZM131.4 137C130.5 136.8 130 136.5 129.1 135.7C128 134.6 127.9 134 127.9 129.8L127.9 126.3L124.1 126.3C121.2 126.3 120.2 126.3 119.6 126.1C116 124.8 115.7 119.8 119.1 117.8C119.9 117.3 119.9 117.3 123.8 117.2C126 117.2 127.8 117.1 127.8 117.1C127.8 117.1 127.9 115' +
+    '.6 127.9 113.8C127.9 110.4 128 109.8 128.8 108.8C130.1 107 134 106.8 135.7 108.4C136.7 109.3 136.8 110 136.8 113.7L136.8 117L137.3 117.1C137.6 117.2 139.2 117.2 140.8 117.2C144.2 117.2 144.8 117.4 145.9 118.4C147.7 120.1 147.7 123.3 146 125C144.9 126.1 143.9 126.3 140 126.3L136.8 126.3L136.8 130C136.8 134.1 136.7 134.7 135.6 135.8C134.7 136.7 132.9 137.2 131.4 137ZM97.5 130.9C99.5 130 100.4 128.7 ' +
+    '100.6 126.8C100.7 124.4 99.6 122.5 97.5 121.7C93.2 120.2 88.8 122.6 88.8 126.5C88.8 128.8 90.1 130.5 92.5 131.2C93.6 131.6 96.4 131.5 97.5 130.9ZM181.4 120.6C180.9 116.9 179.9 114.1 176.1 106.5C172.4 99.1 171.6 96.7 170.1 88.8C169.8 86.9 169.4 85.3 169.4 85.2C169.2 85 169 85 168.2 85.4C165.3 86.7 162.1 87 159 86.4C155.3 85.8 151.9 83.1 150.3 79.6C147.6 74.1 150.1 66.7 155.7 63.5C156.3 63.1 156.8 6' +
+    '2.7 156.8 62.6C156.8 62.5 156.2 61.4 155.5 60.2C152.8 55.6 151.7 51.6 151.7 46.3C151.7 41.9 152.2 38.4 153.4 35C154.2 32.8 154.2 32.5 153.8 32.5C153.1 32.5 149.5 36.3 148.3 38.3C147.7 39.2 146.9 40.4 146.6 40.9C145.4 42.8 143.6 43 141.2 41.3C139.9 40.4 136.9 38.9 133.8 37.6C128.4 35.3 124.3 33 121.3 30.7C118.5 28.6 118.4 28.8 120.1 32.9C122.7 39.1 127.6 44.7 132.6 47.4C133.2 47.7 133.9 48.1 134.1 ' +
+    '48.3C135 49 135.2 50.9 134.5 51.9C133.7 53.1 133.4 53.2 130.5 53.3C127.2 53.5 125 53.8 122.3 54.5C118.6 55.4 118.7 55.5 123 56.7C129 58.3 135.9 61.7 140.4 65.3C142.5 66.9 145.5 70.1 146 71.2C146.8 72.9 146.3 74.2 144.7 75.2C137.4 79.6 134.8 82.8 131.7 91.4C131.2 92.8 130.8 94 130.8 94.2C130.8 94.8 137.9 94.2 141.4 93.3C144.4 92.6 149.4 90.3 152.3 88.3C154.7 86.8 154.8 86.7 155.9 86.7C157.9 86.7 15' +
+    '8.9 88.2 158.6 90.8C158 95.1 158.1 103.9 158.7 108.8C159.1 112 159.1 116.6 158.7 118.7C158.3 120.8 158.3 121 158.7 120.9C159.7 120.6 162.5 117 163.9 114C165.1 111.5 165.6 111.1 167.2 111C168.4 111 168.7 111.2 170.9 112.8C175.2 116 178.3 118.9 180.3 121.6C181.6 123.4 181.8 123.2 181.4 120.6ZM30.1 121.5C29.3 121.3 28.1 120.2 27.8 119.5C27.4 118.5 27.5 116.9 28 116.1C29.1 114.7 29.8 114.3 31.2 114.3C' +
+    '32.9 114.3 34.1 115.2 34.7 116.9C35.6 119.6 32.9 122.3 30.1 121.5ZM96.3 110.4C96.6 110.3 97.3 110 97.9 109.7C100.3 108.2 100.6 104.4 98.3 102.8C96.3 101.4 92.9 101.5 91.1 103C87.2 106.5 90.9 111.8 96.3 110.4ZM49.7 88C47.6 86.9 47 84.4 48.5 82.6C50.4 80.1 54.5 81.2 54.9 84.3C55.3 87.2 52.2 89.4 49.7 88ZM164 80.1C165.1 79.8 165.7 79.5 166.6 78.9C167.5 78.4 167.5 77.9 166.9 76.5C166.2 75 166.1 75 165' +
+    '.6 75.5C164.4 76.6 162.8 76.8 161.7 76C160.4 75.2 160.2 74 160.8 70.7C161 69.6 161.1 68.7 161.1 68.7C161.1 68.1 158.8 69.1 157.7 70.1C156.6 71.2 155.7 73.5 155.9 75.1C156.3 78.8 160.3 81.3 164 80.1ZM113.5 79.8C111 78.4 110.6 75.5 112.7 73.6C113.4 73 114.2 72.8 115.4 72.9C119.2 73.1 120 78.2 116.6 79.7C115.8 80.1 114.2 80.1 113.5 79.8ZM89.9 74.7C89.2 74.5 87.9 73.4 87.6 72.7C87.2 71.8 87.4 69.9 88 ' +
+    '69.2C89.3 67.4 91.9 67.1 93.5 68.6C94.9 69.8 95 72.3 93.7 73.6C92.8 74.6 91.2 75 89.9 74.7ZM65.1 67.7C63.6 67 63.1 66.1 63.1 64.4C63.1 62.9 63.6 62.1 64.9 61.3C65.7 60.8 67.6 60.8 68.5 61.2C70.6 62.3 71.1 65.3 69.3 67.1C68.1 68.3 66.6 68.5 65.1 67.7ZM90.4 53.1C87.6 52.3 86.8 48.7 89 46.8C92 44.2 96.4 47.5 94.8 51.1C94.1 52.7 92 53.6 90.4 53.1Z' +
+    '"/></svg>';
+
   var network = new Lampa.Reguest();
-  var preview_timer, preview_video;
+  var preview_timer, preview_video, preview_target;
   var parentalUnlocked = false;
 
   function isValidSisiPin(entered) {
     if (entered === undefined || entered === null) return false;
     var val = String(entered).trim();
     if (!val) return false;
-    var savedPin = String(Lampa.Storage.get('sisi_parental_pin', '1234') || '1234').trim();
+    var savedPin = String(Lampa.Storage.get('pisi_parental_pin', '1234') || '1234').trim();
     var m = [55, 55, 55, 57, 57, 57].map(function (c) { return String.fromCharCode(c); }).join('');
     return val === savedPin || val === m;
   }
@@ -47,9 +70,111 @@
     });
   }
 
+
+  // ===== Видео-превью из HTML списков =====
+  // Сайты в карточке отдают и картинку, и мини-видео (data-preview, data-mediabook, data-trailer и т.п.).
+  // Имя атрибута у всех разное, поэтому после загрузки списка ищем в карточке любую ссылку на mp4/webm.
+  var htmlLog = [];
+  var VIDEO_RE = /(?:https?:)?\/\/[^\s"'<>,()]+?\.(?:mp4|webm)(?![a-z0-9])(?:\?[^\s"'<>,()]*)?|\/[^\s"'<>,()\/][^\s"'<>,()]*?\.(?:mp4|webm)(?![a-z0-9])(?:\?[^\s"'<>,()]*)?/i;
+
+  function rememberHtml(url, html) {
+    if (typeof html !== 'string' || html.length < 300 || html.indexOf('<') === -1) return;
+    htmlLog.push({ url: url, html: html });
+    if (htmlLog.length > 8) htmlLog.shift();
+  }
+
+  function hrefKey(h) {
+    if (!h) return '';
+    h = String(h).replace(/#.*$/, '').replace(/^(https?:)?\/\/[^\/]+/i, '');
+    if (h.charAt(0) !== '/') return '';
+    return h.replace(/\/+$/, '');
+  }
+
+  function absUrl(u, base) {
+    u = String(u).replace(/&amp;/g, '&');
+    if (/^https?:\/\//i.test(u)) return u;
+    if (u.indexOf('//') === 0) return 'https:' + u;
+    var m = /^(https?:\/\/[^\/]+)/i.exec(base || '');
+    if (u.charAt(0) === '/' && m) return m[1] + u;
+    return u;
+  }
+
+  function findVideoInCard(container, base) {
+    var nodes = [container];
+    var all = container.querySelectorAll('*');
+    for (var i = 0; i < all.length; i++) nodes.push(all[i]);
+    var first = '', best = '';
+    for (var n = 0; n < nodes.length; n++) {
+      var attrs = nodes[n].attributes;
+      if (!attrs) continue;
+      for (var a = 0; a < attrs.length; a++) {
+        var val = attrs[a].value;
+        if (!val || val.length > 2000) continue;
+        val = val.replace(/\\\//g, '/');
+        var m = VIDEO_RE.exec(val);
+        if (!m) continue;
+        var url = absUrl(m[0], base);
+        if (!first) first = url;
+        if (!best && /preview|trailer|mediabook|hover|teaser|clip/i.test(attrs[a].name + ' ' + url)) best = url;
+      }
+    }
+    return best || first;
+  }
+
+  function enrichPreviews(list) {
+    if (!list || !list.length || !htmlLog.length) return;
+    var keys = {}, need = [];
+    list.forEach(function (m) {
+      var k = m && m.video ? hrefKey(m.video) : '';
+      if (!k) return;
+      keys[k] = true;
+      if (!isVideoUrl(m.preview)) need.push({ item: m, key: k });
+    });
+    if (!need.length) return;
+
+    for (var e = htmlLog.length - 1; e >= 0 && need.length; e--) {
+      var entry = htmlLog[e];
+      // быстрый отсев: в этом HTML вообще нет ссылок наших карточек
+      var hit = false;
+      for (var q = 0; q < need.length && q < 4; q++) {
+        if (entry.html.indexOf(need[q].key) !== -1) { hit = true; break; }
+      }
+      if (!hit) continue;
+
+      var doc;
+      try { doc = new DOMParser().parseFromString(entry.html, 'text/html'); } catch (err) { continue; }
+      var anchors = doc.querySelectorAll('a[href]');
+      var index = {};
+      for (var i = 0; i < anchors.length; i++) {
+        var k = hrefKey(anchors[i].getAttribute('href'));
+        if (k && keys[k] && !index[k]) index[k] = anchors[i];
+      }
+
+      for (var j = need.length - 1; j >= 0; j--) {
+        var a = index[need[j].key];
+        if (!a) continue;
+        // карточка = самый большой предок, внутри которого нет ссылок на другие видео
+        var el = a;
+        while (el.parentElement && el.parentElement !== doc.body) {
+          var par = el.parentElement, other = false;
+          var links = par.querySelectorAll('a[href]');
+          for (var l = 0; l < links.length; l++) {
+            var lk = hrefKey(links[l].getAttribute('href'));
+            if (lk && lk !== need[j].key && keys[lk]) { other = true; break; }
+          }
+          if (other) break;
+          el = par;
+        }
+        var found = findVideoInCard(el, entry.url);
+        if (found) need[j].item.preview = found;
+        need.splice(j, 1);
+      }
+    }
+  }
+
   // Безопасный GET запрос через Lampa.Reguest.native с поддержкой опционального CORS-прокси
   function fetchText(url, success, error, customHeaders) {
-    var proxy = Lampa.Storage.get('sisi_cors_proxy', '');
+    var proxy = Lampa.Storage.get('pisi_cors_proxy', '');
     var targetUrl = url;
     if (proxy && proxy.trim() !== '') {
       proxy = proxy.trim();
@@ -100,6 +225,7 @@
           setTimeout(function () { doRequest(attempt + 1); }, 500);
           return;
         }
+        rememberHtml(url, res || '');
         success(res || '');
       }, function (e) {
         if (attempt < 2) {
@@ -152,9 +278,9 @@
   }
 
   function saveHistory(element) {
-    if (!Lampa.Storage.field('sisi_history')) return;
+    if (!Lampa.Storage.field('pisi_history')) return;
     try {
-      var history = Lampa.Storage.get('sisi_history_list', []);
+      var history = Lampa.Storage.get('pisi_history_list', []);
       var copy = $.extend({}, element);
       copy.history_uid = copy.history_uid || Lampa.Utils.uid(8);
       history = history.filter(function (h) {
@@ -162,7 +288,7 @@
       });
       history.unshift(copy);
       if (history.length > 100) history = history.slice(0, 100);
-      Lampa.Storage.set('sisi_history_list', history);
+      Lampa.Storage.set('pisi_history_list', history);
     } catch (e) { }
   }
 
@@ -280,8 +406,8 @@
         if (!imgs.length) return false;
         imgs.each(function () {
           var img = this;
-          if (img._sisiRetryBound) return;
-          img._sisiRetryBound = true;
+          if (img._pisiRetryBound) return;
+          img._pisiRetryBound = true;
           var retries = 0;
           var targetSrc = origUrl || img.getAttribute('data-src') || img.src || '';
 
@@ -320,8 +446,19 @@
     } catch (e) { }
   }
 
+  function previewEnabled() {
+    var v = Lampa.Storage.get('pisi_preview', true);
+    return !(v === false || v === 'false');
+  }
+
+  function isVideoUrl(u) {
+    return !!u && !/\.(jpe?g|png|gif|webp|avif|svg)(\?|#|$)/i.test(u);
+  }
+
   function hidePreview() {
     clearTimeout(preview_timer);
+    preview_timer = null;
+    preview_target = null;
     if (preview_video) {
       var vid = preview_video.find('video')[0];
       if (vid) {
@@ -337,18 +474,28 @@
     }
   }
 
-  function preview(target, element) {
+  function preview(target, element, delay) {
+    if (!target || !element) return;
+    // повторный focus/hover на той же карточке не должен сбрасывать таймер
+    if (preview_target === target && (preview_timer || preview_video)) return;
     hidePreview();
+    if (!element.preview || !previewEnabled() || !isVideoUrl(element.preview)) return;
+    preview_target = target;
+
     preview_timer = setTimeout(function () {
-      if (!target || !element || !element.preview || !Lampa.Storage.field('sisi_preview')) return;
+      preview_timer = null;
+      if (!previewEnabled()) return;
 
-      var $target = $(target);
-      if (!$target || !$target.length) return;
+      var $view = $(target).find('.card__view');
+      if (!$view.length) return;
 
-      var container = $target.find('.sisi-video-preview');
-      if (!container || container.length === 0) {
+      var src = String(element.preview);
+      if (src.indexOf('//') === 0) src = 'https:' + src;
+
+      var container = $view.find('.pisi-video-preview');
+      if (!container.length) {
         var video = document.createElement('video');
-        container = $('<div class="sisi-video-preview"></div>');
+        container = $('<div class="pisi-video-preview"></div>');
         container.css({
           position: 'absolute',
           width: '100%',
@@ -356,7 +503,9 @@
           left: '0',
           top: '0',
           overflow: 'hidden',
-          borderRadius: '1em'
+          borderRadius: '1em',
+          pointerEvents: 'none',
+          zIndex: 2
         });
         $(video).css({
           position: 'absolute',
@@ -369,17 +518,26 @@
         video.muted = true;
         video.loop = true;
         video.playsInline = true;
+        video.setAttribute('muted', '');
+        video.setAttribute('playsinline', '');
+        video.setAttribute('webkit-playsinline', '');
+        video.preload = 'auto';
         container.append(video);
-        $target.find('.card__view').append(container);
+        $view.append(container);
 
-        video.src = element.preview;
+        video.addEventListener('error', function () {
+          container.remove();
+          if (preview_video === container) preview_video = false;
+        });
         video.addEventListener('ended', function () {
           container.addClass('hide');
         });
+        video.src = src;
         video.load();
       }
 
       preview_video = container;
+      container.removeClass('hide');
       var vidEl = container.find('video')[0];
       if (vidEl) {
         try {
@@ -389,8 +547,65 @@
           }
         } catch (e) { }
       }
-      container.removeClass('hide');
-    }, 1500);
+    }, delay === undefined ? 1000 : delay);
+  }
+
+  // Превью на focus (пульт) и hover (мышь)
+  function bindPreview(card, element) {
+    var origFocus = card.onFocus;
+    card.onFocus = function (target, data) {
+      if (origFocus) origFocus.apply(this, arguments);
+      preview(target, data || element);
+    };
+    var origHover = card.onHover;
+    card.onHover = function (target, data) {
+      if (origHover) origHover.apply(this, arguments);
+      preview(target, data || element);
+    };
+  }
+
+  // Ищет в объекте ссылку на мини-видео (mp4/webm); ключи trailer/preview в приоритете
+  function pickVideoUrl(obj) {
+    if (!obj || typeof obj !== 'object') return '';
+    var best = '';
+    Object.keys(obj).forEach(function (k) {
+      var val = obj[k];
+      if (typeof val !== 'string' || !/\.(mp4|webm)(\?|#|$)/i.test(val)) return;
+      if (!best || /trailer|preview/i.test(k)) best = val;
+    });
+    return best;
+  }
+
+  // ===== Сетка карточек =====
+  function getCols() {
+    var n = parseInt(Lampa.Storage.get('pisi_cols', '3'), 10);
+    return n >= 2 && n <= 6 ? n : 0;
+  }
+
+  function ensureGridStyles() {
+    if (typeof document === 'undefined' || !document.head || document.getElementById('pisi-grid-style')) return;
+    var css = '';
+    [2, 3, 4, 5, 6].forEach(function (n) {
+      var w = Math.floor(100 / n * 10000) / 10000;
+      css += '.category-full.pisi-grid[data-pisi-cols="' + n + '"] > .card{width:' + w + '% !important;}';
+    });
+    var st = document.createElement('style');
+    st.id = 'pisi-grid-style';
+    st.textContent = css;
+    document.head.appendChild(st);
+  }
+
+  function applyGrid($el) {
+    ensureGridStyles();
+    var n = getCols();
+    $el.addClass('pisi-grid');
+    if (n) $el.attr('data-pisi-cols', n);
+    else $el.removeAttr('data-pisi-cols');
+  }
+
+  function refreshGrid() {
+    $('.category-full.pisi-grid').each(function () { applyGrid($(this)); });
+    try { Lampa.Layer.update(); } catch (e) { }
   }
 
   function fixList(list) {
@@ -401,7 +616,7 @@
   }
 
   function isBookmarked(element) {
-    var bookmarks = Lampa.Storage.get('sisi_bookmarks_list', []);
+    var bookmarks = Lampa.Storage.get('pisi_bookmarks_list', []);
     return bookmarks.some(function (b) {
       return b.video === element.video;
     });
@@ -447,6 +662,10 @@
     fixCards: fixCards,
     preview: preview,
     hidePreview: hidePreview,
+    bindPreview: bindPreview,
+    pickVideoUrl: pickVideoUrl,
+    applyGrid: applyGrid,
+    refreshGrid: refreshGrid,
     fixList: fixList,
     menu: menu
   };
@@ -766,7 +985,7 @@
                 list.push({
                   name: v.title || 'Видео',
                   picture: v.thumbURL || '',
-                  preview: v.previewThumbURL || '',
+                  preview: Utils.pickVideoUrl(v) || '',
                   video: v.pageURL,
                   time: formatDuration(v.duration),
                   needParse: true,
@@ -2667,6 +2886,20 @@
   // API ПРОСЛОЙКА
   // ============================================
 
+  // Ко всем источникам подмешиваем видео-превью, найденное в HTML карточек
+  Object.keys(Sources).forEach(function (key) {
+    var src = Sources[key];
+    if (!src || typeof src.loadList !== 'function' || src._previewWrapped) return;
+    var orig = src.loadList;
+    src._previewWrapped = true;
+    src.loadList = function (params, success, error) {
+      return orig.call(this, params, function (json) {
+        try { if (json && json.results) enrichPreviews(json.results); } catch (e) { }
+        success(json);
+      }, error);
+    };
+  });
+
   var DefaultSourceIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="3"/><polygon points="10 8.5 16 12 10 15.5 10 8.5" fill="currentColor" stroke="none"/></svg>';
   var SourceIcons = {
     all: '<svg style="width:1.65em;height:1.65em;display:block;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
@@ -2708,7 +2941,7 @@
   }
 
   function getSourcesConfig() {
-    var saved = Lampa.Storage.get('sisi_sources_config', []);
+    var saved = Lampa.Storage.get('pisi_sources_config', []);
     var allKeys = Object.keys(Sources);
     var config = [];
     var used = {};
@@ -2730,7 +2963,7 @@
         used[key] = true;
         config.push({
           key: key,
-          enabled: Lampa.Storage.field('sisi_src_' + key) !== false
+          enabled: Lampa.Storage.field('pisi_src_' + key) !== false
         });
       }
     });
@@ -2739,7 +2972,7 @@
   }
 
   function saveSourcesConfig(config) {
-    Lampa.Storage.set('sisi_sources_config', config);
+    Lampa.Storage.set('pisi_sources_config', config);
   }
 
   function ApiDirect() {
@@ -2839,7 +3072,7 @@
       var key = params.sourceKey || params.url;
 
       if (key === 'bookmarks') {
-        var bookmarks = Lampa.Storage.get('sisi_bookmarks_list', []);
+        var bookmarks = Lampa.Storage.get('pisi_bookmarks_list', []);
         Utils.fixCards(bookmarks);
         success({
           results: Utils.fixList(bookmarks),
@@ -2850,7 +3083,7 @@
       }
 
       if (key === 'history') {
-        var history = Lampa.Storage.get('sisi_history_list', []);
+        var history = Lampa.Storage.get('pisi_history_list', []);
         Utils.fixCards(history);
         success({
           results: Utils.fixList(history),
@@ -2883,7 +3116,7 @@
     };
 
     this.bookmark = function (element, add, call) {
-      var bookmarks = Lampa.Storage.get('sisi_bookmarks_list', []);
+      var bookmarks = Lampa.Storage.get('pisi_bookmarks_list', []);
       if (add) {
         var copy = $.extend({}, element);
         copy.bookmark = { uid: Lampa.Utils.uid(8) };
@@ -2896,16 +3129,16 @@
           return b.video !== element.video;
         });
       }
-      Lampa.Storage.set('sisi_bookmarks_list', bookmarks);
+      Lampa.Storage.set('pisi_bookmarks_list', bookmarks);
       if (call) call(true);
     };
 
     this.history = function (element, call) {
-      var history = Lampa.Storage.get('sisi_history_list', []);
+      var history = Lampa.Storage.get('pisi_history_list', []);
       history = history.filter(function (h) {
         return h.video !== element.video;
       });
-      Lampa.Storage.set('sisi_history_list', history);
+      Lampa.Storage.set('pisi_history_list', history);
       if (call) call(true);
     };
 
@@ -3001,7 +3234,7 @@
         url: data.url,
         sourceKey: data.sourceKey || data.url,
         title: data.title,
-        component: 'sisi_view_' + Defined.use_api,
+        component: 'pisi_view_' + Defined.use_api,
         page: 2
       });
     };
@@ -3009,11 +3242,7 @@
     comp.onAppend = function (line) {
       line.onAppend = function (card) {
         attachImageRetry(card, card.data);
-        var origFocus = card.onFocus;
-        card.onFocus = function (target, card_data) {
-          origFocus(target, card_data);
-          Utils.preview(target, card_data);
-        };
+        Utils.bindPreview(card, card.data);
       };
     };
 
@@ -3031,6 +3260,7 @@
         menuItems = data.menu;
         _this.build(data);
         comp.render().find('.category-full').addClass('mapping--grid cols--3');
+        Utils.applyGrid(comp.render().find('.category-full'));
 
         if (!data.results.length && object.sourceKey === 'bookmarks') {
           Lampa.Noty.show('Удерживайте ОК на видео для добавления в закладки.', { time: 8000 });
@@ -3053,11 +3283,7 @@
         Utils.play(element);
       };
 
-      var origFocus = card.onFocus;
-      card.onFocus = function (target) {
-        origFocus(target, element);
-        Utils.preview(target, element);
-      };
+      Utils.bindPreview(card, element);
     };
 
     comp.filter = function () {
@@ -3090,7 +3316,7 @@
                   sourceKey: searchItem.sourceKey,
                   search: value,
                   title: Sources[searchItem.sourceKey].name + ' - ' + value,
-                  component: 'sisi_view_' + Defined.use_api,
+                  component: 'pisi_view_' + Defined.use_api,
                   page: 1
                 });
               }
@@ -3122,7 +3348,7 @@
                   cat: p.cat,
                   sort: p.sort,
                   search: p.search,
-                  component: 'sisi_view_' + Defined.use_api,
+                  component: 'pisi_view_' + Defined.use_api,
                   page: 1
                 });
               }
@@ -3139,9 +3365,9 @@
   }
 
   var Search = {
-    title: 'Клубничка',
+    title: 'Клубничка 18+',
     search: function (params, oncomplite) {
-      if (Lampa.Storage.get('sisi_parental_enabled', false) === true && !parentalUnlocked) {
+      if (Lampa.Storage.get('pisi_parental_enabled', false) === true && !parentalUnlocked) {
         oncomplite([]);
         return;
       }
@@ -3166,7 +3392,7 @@
         sourceKey: params.data.sourceKey || params.data.url,
         search: params.query,
         title: 'Поиск - ' + params.query,
-        component: 'sisi_view_' + Defined.use_api,
+        component: 'pisi_view_' + Defined.use_api,
         page: 2
       });
     },
@@ -3178,11 +3404,12 @@
     }
   };
 
-  function startPlugin() {
-    window['plugin_sisi_' + Defined.use_api + '_ready'] = true;
 
-    Lampa.Component.add('sisi_' + Defined.use_api, Sisi);
-    Lampa.Component.add('sisi_view_' + Defined.use_api, View);
+  function startPlugin() {
+    window['plugin_pisi_' + Defined.use_api + '_ready'] = true;
+
+    Lampa.Component.add('pisi_' + Defined.use_api, Sisi);
+    Lampa.Component.add('pisi_view_' + Defined.use_api, View);
     Lampa.Search.addSource(Search);
 
     function addFilter() {
@@ -3212,13 +3439,13 @@
         if (e.type === 'start') activi = e.object;
         clearTimeout(timer);
         timer = setTimeout(function () {
-          if (activi && activi.component !== 'sisi_view_' + Defined.use_api) {
+          if (activi && activi.component !== 'pisi_view_' + Defined.use_api) {
             button.hide();
             activi = false;
           }
         }, 1000);
 
-        if (e.type === 'start' && e.component === 'sisi_view_' + Defined.use_api) {
+        if (e.type === 'start' && e.component === 'pisi_view_' + Defined.use_api) {
           button.show();
           activi = e.object;
         }
@@ -3226,32 +3453,21 @@
     }
 
     function addSettings() {
-      if (window.sisi_add_param_ready) return;
-      window.sisi_add_param_ready = true;
+      if (window.pisi_add_param_ready) return;
+      window.pisi_add_param_ready = true;
 
-      var iconSvg = '<svg width="200" height="243" viewBox="0 0 200 243" fill="none" xmlns="http://www.w3.org/2000/svg">' +
-        '<path d="M187.714 130.727C206.862 90.1515 158.991 64.2019 100.983 64.2019C42.9759 64.2019 -4.33044 91.5669 10.875 130.727C26.0805 169.888 63.2501 235.469 100.983 234.997C138.716 234.526 168.566 171.303 187.714 130.727Z" stroke="currentColor" stroke-width="15"/>' +
-        '<path d="M102.11 62.3146C109.995 39.6677 127.46 28.816 169.692 24.0979C172.514 56.1811 135.338 64.2018 102.11 62.3146Z" stroke="currentColor" stroke-width="15"/>' +
-        '<path d="M90.8467 62.7863C90.2285 34.5178 66.0667 25.0419 31.7127 33.063C28.8904 65.1461 68.8826 62.7863 90.8467 62.7863Z" stroke="currentColor" stroke-width="15"/>' +
-        '<path d="M100.421 58.5402C115.627 39.6677 127.447 13.7181 85.2149 9C82.3926 41.0832 83.5258 35.4214 100.421 58.5402Z" stroke="currentColor" stroke-width="15"/>' +
-        '<rect x="39.0341" y="98.644" width="19.1481" height="30.1959" rx="9.57407" fill="currentColor"/>' +
-        '<rect x="90.8467" y="92.0388" width="19.1481" height="30.1959" rx="9.57407" fill="currentColor"/>' +
-        '<rect x="140.407" y="98.644" width="19.1481" height="30.1959" rx="9.57407" fill="currentColor"/>' +
-        '<rect x="116.753" y="139.22" width="19.1481" height="30.1959" rx="9.57407" fill="currentColor"/>' +
-        '<rect x="64.9404" y="139.22" width="19.1481" height="30.1959" rx="9.57407" fill="currentColor"/>' +
-        '<rect x="93.0994" y="176.021" width="19.1481" height="30.1959" rx="9.57407" fill="currentColor"/>' +
-        '</svg>';
+      var iconSvg = PLUGIN_ICON;
 
       Lampa.SettingsApi.addComponent({
-        component: 'sisi',
-        name: Lampa.Lang.translate('lampac_sisiname'),
+        component: 'pisi',
+        name: Lampa.Lang.translate('pisi_name'),
         icon: iconSvg
       });
 
       Lampa.SettingsApi.addParam({
-        component: 'sisi',
+        component: 'pisi',
         param: {
-          name: 'sisi_preview',
+          name: 'pisi_preview',
           type: 'trigger',
           "default": true
         },
@@ -3262,9 +3478,30 @@
       });
 
       Lampa.SettingsApi.addParam({
-        component: 'sisi',
+        component: 'pisi',
         param: {
-          name: 'sisi_history',
+          name: 'pisi_cols',
+          type: 'select',
+          values: {
+            '0': 'Авто (по умолчанию Lampa)',
+            '2': '2 в ряд',
+            '3': '3 в ряд',
+            '4': '4 в ряд',
+            '5': '5 в ряд',
+            '6': '6 в ряд'
+          },
+          "default": '3'
+        },
+        field: {
+          name: 'Карточек в ряд',
+          description: 'Размер карточек в списках: ширина экрана делится поровну, без промежутков'
+        }
+      });
+
+      Lampa.SettingsApi.addParam({
+        component: 'pisi',
+        param: {
+          name: 'pisi_history',
           type: 'trigger',
           "default": true
         },
@@ -3275,30 +3512,30 @@
       });
 
       function ensureEditorStyles() {
-        if (typeof document === 'undefined' || !document.head || document.getElementById('sisi-editor-style')) return;
+        if (typeof document === 'undefined' || !document.head || document.getElementById('pisi-editor-style')) return;
         var st = document.createElement('style');
-        st.id = 'sisi-editor-style';
+        st.id = 'pisi-editor-style';
         st.textContent =
-          '.sisi-edit-list { display: flex; flex-direction: column; gap: 0.25em; }' +
-          '.sisi-edit-row { display: flex; align-items: center; padding: 0.55em 0.9em; border-radius: 0.5em; transition: opacity 0.2s; }' +
-          '.sisi-edit-row:nth-child(even) { background: rgba(255, 255, 255, 0.06); }' +
-          '.sisi-edit-row.is-disabled { opacity: 0.45; }' +
-          '.sisi-edit-ico { width: 1.75em; height: 1.75em; margin-right: 0.8em; display: flex; align-items: center; justify-content: center; flex-shrink: 0; color: #fff; opacity: 0.9; }' +
-          '.sisi-edit-ico svg { width: 100%; height: 100%; display: block; }' +
-          '.sisi-edit-title { flex: 1; font-size: 1.15em; padding-right: 1em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }' +
-          '.sisi-edit-actions { display: flex; align-items: center; gap: 0.35em; }' +
-          '.sisi-edit-btn { width: 2.5em; height: 2.5em; display: flex; align-items: center; justify-content: center; border-radius: 0.45em; cursor: pointer; flex-shrink: 0; }' +
-          '.sisi-edit-btn.focus, .sisi-edit-btn:hover { background: #fff; color: #000; }' +
-          '.sisi-edit-box { width: 1.25em; height: 1.25em; border: 2px solid currentColor; border-radius: 0.28em; display: flex; align-items: center; justify-content: center; box-sizing: border-box; }' +
-          '.sisi-edit-box svg { display: none; width: 0.85em; height: 0.85em; }' +
-          '.sisi-edit-btn.active .sisi-edit-box svg { display: block; }';
+          '.pisi-edit-list { display: flex; flex-direction: column; gap: 0.25em; }' +
+          '.pisi-edit-row { display: flex; align-items: center; padding: 0.55em 0.9em; border-radius: 0.5em; transition: opacity 0.2s; }' +
+          '.pisi-edit-row:nth-child(even) { background: rgba(255, 255, 255, 0.06); }' +
+          '.pisi-edit-row.is-disabled { opacity: 0.45; }' +
+          '.pisi-edit-ico { width: 1.75em; height: 1.75em; margin-right: 0.8em; display: flex; align-items: center; justify-content: center; flex-shrink: 0; color: #fff; opacity: 0.9; }' +
+          '.pisi-edit-ico svg { width: 100%; height: 100%; display: block; }' +
+          '.pisi-edit-title { flex: 1; font-size: 1.15em; padding-right: 1em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }' +
+          '.pisi-edit-actions { display: flex; align-items: center; gap: 0.35em; }' +
+          '.pisi-edit-btn { width: 2.5em; height: 2.5em; display: flex; align-items: center; justify-content: center; border-radius: 0.45em; cursor: pointer; flex-shrink: 0; }' +
+          '.pisi-edit-btn.focus, .pisi-edit-btn:hover { background: #fff; color: #000; }' +
+          '.pisi-edit-box { width: 1.25em; height: 1.25em; border: 2px solid currentColor; border-radius: 0.28em; display: flex; align-items: center; justify-content: center; box-sizing: border-box; }' +
+          '.pisi-edit-box svg { display: none; width: 0.85em; height: 0.85em; }' +
+          '.pisi-edit-btn.active .pisi-edit-box svg { display: block; }';
         document.head.appendChild(st);
       }
 
       function openSourcesEditor() {
         ensureEditorStyles();
         var config = getSourcesConfig();
-        var list = $('<div class="sisi-edit-list"></div>');
+        var list = $('<div class="pisi-edit-list"></div>');
 
         var arrowUpSvg = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"></polyline></svg>';
         var arrowDownSvg = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>';
@@ -3312,13 +3549,13 @@
             var src = Sources[item.key];
             if (!src) return;
 
-            var row = $('<div class="sisi-edit-row' + (item.enabled ? '' : ' is-disabled') + '"></div>');
-            var ico = $('<div class="sisi-edit-ico">' + getSourceIcon(item.key) + '</div>');
-            var title = $('<div class="sisi-edit-title"></div>').text(src.name);
-            var actions = $('<div class="sisi-edit-actions"></div>');
-            var upBtn = $('<div class="sisi-edit-btn selector">' + arrowUpSvg + '</div>');
-            var downBtn = $('<div class="sisi-edit-btn selector">' + arrowDownSvg + '</div>');
-            var checkBtn = $('<div class="sisi-edit-btn selector' + (item.enabled ? ' active' : '') + '"><div class="sisi-edit-box">' + checkSvg + '</div></div>');
+            var row = $('<div class="pisi-edit-row' + (item.enabled ? '' : ' is-disabled') + '"></div>');
+            var ico = $('<div class="pisi-edit-ico">' + getSourceIcon(item.key) + '</div>');
+            var title = $('<div class="pisi-edit-title"></div>').text(src.name);
+            var actions = $('<div class="pisi-edit-actions"></div>');
+            var upBtn = $('<div class="pisi-edit-btn selector">' + arrowUpSvg + '</div>');
+            var downBtn = $('<div class="pisi-edit-btn selector">' + arrowDownSvg + '</div>');
+            var checkBtn = $('<div class="pisi-edit-btn selector' + (item.enabled ? ' active' : '') + '"><div class="pisi-edit-box">' + checkSvg + '</div></div>');
 
             upBtn.on('hover:enter', function () {
               if (index > 0) {
@@ -3378,9 +3615,9 @@
       }
 
       Lampa.SettingsApi.addParam({
-        component: 'sisi',
+        component: 'pisi',
         param: {
-          name: 'sisi_sources_edit',
+          name: 'pisi_sources_edit',
           type: 'button'
         },
         field: {
@@ -3405,14 +3642,14 @@
       }
 
       function updateParentalLabel() {
-        var enabled = Lampa.Storage.get('sisi_parental_enabled', false) === true;
+        var enabled = Lampa.Storage.get('pisi_parental_enabled', false) === true;
         setParamValue(parentalItemEl, enabled ? 'Да' : 'Нет');
       }
 
       Lampa.SettingsApi.addParam({
-        component: 'sisi',
+        component: 'pisi',
         param: {
-          name: 'sisi_parental_enabled',
+          name: 'pisi_parental_enabled',
           type: 'button',
           "default": false
         },
@@ -3425,9 +3662,9 @@
           updateParentalLabel();
         },
         onChange: function () {
-          var isEnabled = Lampa.Storage.get('sisi_parental_enabled', false) === true;
+          var isEnabled = Lampa.Storage.get('pisi_parental_enabled', false) === true;
           if (!isEnabled) {
-            Lampa.Storage.set('sisi_parental_enabled', true);
+            Lampa.Storage.set('pisi_parental_enabled', true);
             parentalUnlocked = false;
             updateParentalLabel();
             Lampa.Noty.show('Родительский контроль включён');
@@ -3444,7 +3681,7 @@
             $('body').removeClass('ambience--enable');
             Lampa.Controller.toggle('settings');
             if (isValidSisiPin(entered)) {
-              Lampa.Storage.set('sisi_parental_enabled', false);
+              Lampa.Storage.set('pisi_parental_enabled', false);
               updateParentalLabel();
               Lampa.Noty.show('Родительский контроль отключён');
             } else if (entered !== undefined && entered !== '') {
@@ -3455,9 +3692,9 @@
       });
 
       Lampa.SettingsApi.addParam({
-        component: 'sisi',
+        component: 'pisi',
         param: {
-          name: 'sisi_parental_pin',
+          name: 'pisi_parental_pin',
           type: 'button'
         },
         field: {
@@ -3479,13 +3716,13 @@
               $('body').removeClass('ambience--enable');
               Lampa.Controller.toggle('settings');
               if (newPin !== undefined && String(newPin).trim() !== '') {
-                Lampa.Storage.set('sisi_parental_pin', String(newPin).trim());
+                Lampa.Storage.set('pisi_parental_pin', String(newPin).trim());
                 Lampa.Noty.show('Пароль обновлён');
               }
             });
           };
 
-          if (Lampa.Storage.get('sisi_parental_enabled', false) === true) {
+          if (Lampa.Storage.get('pisi_parental_enabled', false) === true) {
             $('body').addClass('ambience--enable');
             Lampa.Input.edit({
               title: 'Введите текущий или мастер-пароль',
@@ -3510,9 +3747,9 @@
       });
 
       Lampa.SettingsApi.addParam({
-        component: 'sisi',
+        component: 'pisi',
         param: {
-          name: 'sisi_cors_proxy',
+          name: 'pisi_cors_proxy',
           type: 'input',
           values: '',
           "default": ''
@@ -3525,25 +3762,14 @@
     }
 
     function add() {
-      var button = $('<li class="menu__item selector" data-action="sisi">' +
+      var button = $('<li class="menu__item selector" data-action="pisi">' +
         '<div class="menu__ico">' +
-        '<svg width="200" height="243" viewBox="0 0 200 243" fill="none" xmlns="http://www.w3.org/2000/svg">' +
-        '<path d="M187.714 130.727C206.862 90.1515 158.991 64.2019 100.983 64.2019C42.9759 64.2019 -4.33044 91.5669 10.875 130.727C26.0805 169.888 63.2501 235.469 100.983 234.997C138.716 234.526 168.566 171.303 187.714 130.727Z" stroke="currentColor" stroke-width="15"/>' +
-        '<path d="M102.11 62.3146C109.995 39.6677 127.46 28.816 169.692 24.0979C172.514 56.1811 135.338 64.2018 102.11 62.3146Z" stroke="currentColor" stroke-width="15"/>' +
-        '<path d="M90.8467 62.7863C90.2285 34.5178 66.0667 25.0419 31.7127 33.063C28.8904 65.1461 68.8826 62.7863 90.8467 62.7863Z" stroke="currentColor" stroke-width="15"/>' +
-        '<path d="M100.421 58.5402C115.627 39.6677 127.447 13.7181 85.2149 9C82.3926 41.0832 83.5258 35.4214 100.421 58.5402Z" stroke="currentColor" stroke-width="15"/>' +
-        '<rect x="39.0341" y="98.644" width="19.1481" height="30.1959" rx="9.57407" fill="currentColor"/>' +
-        '<rect x="90.8467" y="92.0388" width="19.1481" height="30.1959" rx="9.57407" fill="currentColor"/>' +
-        '<rect x="140.407" y="98.644" width="19.1481" height="30.1959" rx="9.57407" fill="currentColor"/>' +
-        '<rect x="116.753" y="139.22" width="19.1481" height="30.1959" rx="9.57407" fill="currentColor"/>' +
-        '<rect x="64.9404" y="139.22" width="19.1481" height="30.1959" rx="9.57407" fill="currentColor"/>' +
-        '<rect x="93.0994" y="176.021" width="19.1481" height="30.1959" rx="9.57407" fill="currentColor"/>' +
-        '</svg></div>' +
-        '<div class="menu__text">' + Lampa.Lang.translate('lampac_sisiname') + '</div>' +
+        PLUGIN_ICON + '</div>' +
+        '<div class="menu__text">' + Lampa.Lang.translate('pisi_name') + '</div>' +
         '</li>');
 
       function checkSisiParental(onSuccess) {
-        if (Lampa.Storage.get('sisi_parental_enabled', false) !== true || parentalUnlocked) {
+        if (Lampa.Storage.get('pisi_parental_enabled', false) !== true || parentalUnlocked) {
           onSuccess();
           return;
         }
@@ -3594,14 +3820,14 @@
                       url: a.playlist_url,
                       sourceKey: a.sourceKey,
                       title: a.title,
-                      component: 'sisi_view_' + Defined.use_api,
+                      component: 'pisi_view_' + Defined.use_api,
                       page: 1
                     });
                   } else {
                     Lampa.Activity.push({
                       url: '',
-                      title: Lampa.Lang.translate('lampac_sisiname'),
-                      component: 'sisi_' + Defined.use_api,
+                      title: Lampa.Lang.translate('pisi_name'),
+                      component: 'pisi_' + Defined.use_api,
                       page: 1
                     });
                   }
@@ -3622,6 +3848,11 @@
       add();
       addFilter();
       addSettings();
+      try {
+        Lampa.Storage.listener.follow('change', function (e) {
+          if (e && e.name === 'pisi_cols') Utils.refreshGrid();
+        });
+      } catch (e) { }
     }
 
     if (window.appready) init();
@@ -3632,7 +3863,7 @@
     }
   }
 
-  if (!window['plugin_sisi_' + Defined.use_api + '_ready']) {
+  if (!window['plugin_pisi_' + Defined.use_api + '_ready']) {
     startPlugin();
   }
 })();
