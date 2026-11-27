@@ -2375,7 +2375,29 @@
         Sources.rule34video.loadList.call(this, params, success, error);
       },
       getVideoUrl: function (element, success, error) {
-        Sources.rule34video.getVideoUrl.call(this, element, success, error);
+        fetchText(element.video, function (html) {
+          var mp4s = html.match(/https?:\/\/[^"'\s\\]+\.mp4[^"'\s\\]*/g) || [];
+          var seen = {};
+          var unique = [];
+          mp4s.forEach(function (u) {
+            if (u.indexOf('preview') !== -1 || u.indexOf('download=true') !== -1 || u.indexOf('/get_file/') === -1) return;
+            if (!seen[u]) {
+              seen[u] = true;
+              unique.push(u);
+            }
+          });
+          var qualityMap = {};
+          var labels = ['1080p', '720p', '480p', '360p'];
+          unique.forEach(function (u, idx) {
+            var q = labels[idx] || ('MP4 #' + (idx + 1));
+            qualityMap[q] = u;
+          });
+          var mainUrl = qualityDefault(qualityMap);
+          if (mainUrl) success(mainUrl, qualityMap);
+          else error('Ссылка на видео WowXXX не найдена');
+        }, function () {
+          error('Ошибка загрузки страницы');
+        });
       }
     },
 
@@ -2465,7 +2487,29 @@
         }, error);
       },
       getVideoUrl: function (element, success, error) {
-        Sources.rule34video.getVideoUrl.call(this, element, success, error);
+        fetchText(element.video, function (html) {
+          var mp4s = html.match(/https?:\/\/[^"'\s\\]+\.mp4[^"'\s\\]*/g) || [];
+          var seen = {};
+          var unique = [];
+          mp4s.forEach(function (u) {
+            if (u.indexOf('preview') !== -1 || u.indexOf('download=true') !== -1 || u.indexOf('/get_file/') === -1) return;
+            if (!seen[u]) {
+              seen[u] = true;
+              unique.push(u);
+            }
+          });
+          var qualityMap = {};
+          var labels = ['1080p', '720p', '480p', '360p'];
+          unique.forEach(function (u, idx) {
+            var q = labels[idx] || ('MP4 #' + (idx + 1));
+            qualityMap[q] = u;
+          });
+          var mainUrl = qualityDefault(qualityMap);
+          if (mainUrl) success(mainUrl, qualityMap);
+          else error('Ссылка на видео WowXXX не найдена');
+        }, function () {
+          error('Ошибка загрузки страницы');
+        });
       }
     },
 
@@ -2592,7 +2636,29 @@
         }, error);
       },
       getVideoUrl: function (element, success, error) {
-        Sources.rule34video.getVideoUrl.call(this, element, success, error);
+        fetchText(element.video, function (html) {
+          var mp4s = html.match(/https?:\/\/[^"'\s\\]+\.mp4[^"'\s\\]*/g) || [];
+          var seen = {};
+          var unique = [];
+          mp4s.forEach(function (u) {
+            if (u.indexOf('preview') !== -1 || u.indexOf('download=true') !== -1 || u.indexOf('/get_file/') === -1) return;
+            if (!seen[u]) {
+              seen[u] = true;
+              unique.push(u);
+            }
+          });
+          var qualityMap = {};
+          var labels = ['1080p', '720p', '480p', '360p'];
+          unique.forEach(function (u, idx) {
+            var q = labels[idx] || ('MP4 #' + (idx + 1));
+            qualityMap[q] = u;
+          });
+          var mainUrl = qualityDefault(qualityMap);
+          if (mainUrl) success(mainUrl, qualityMap);
+          else error('Ссылка на видео WowXXX не найдена');
+        }, function () {
+          error('Ошибка загрузки страницы');
+        });
       }
     }
   };
