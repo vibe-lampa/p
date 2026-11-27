@@ -248,11 +248,66 @@
 
   function fixCards(json) {
     json.forEach(function (m) {
+      if (m.picture && m.picture.indexOf('//') === 0) {
+        m.picture = 'https:' + m.picture;
+      }
       m.background_image = m.picture;
       m.poster = m.picture;
       m.img = m.picture;
       m.name = m.name || 'Без названия';
     });
+  }
+
+  function attachImageRetry(card, element) {
+    try {
+      var el = card && card.render ? card.render() : card;
+      if (!el) return;
+      var $card = $(el);
+      var origUrl = element && element.picture ? element.picture : '';
+
+      var bindImg = function () {
+        var imgs = $card.find('img');
+        if (!imgs.length) return false;
+        imgs.each(function () {
+          var img = this;
+          if (img._sisiRetryBound) return;
+          img._sisiRetryBound = true;
+          var retries = 0;
+          var targetSrc = origUrl || img.getAttribute('data-src') || img.src || '';
+
+          var retryLoad = function () {
+            if (!targetSrc || targetSrc.indexOf('http') !== 0 || retries >= 3) return;
+            retries++;
+            var delay = 600 * retries + Math.floor(Math.random() * 500);
+            setTimeout(function () {
+              if (!img) return;
+              img.src = '';
+              setTimeout(function () {
+                img.src = targetSrc;
+              }, 40);
+            }, delay);
+          };
+
+          img.addEventListener('error', retryLoad);
+          img.addEventListener('load', function () {
+            if (img.src && img.src.indexOf('img_broken') === -1 && img.src.indexOf('img_load') === -1) {
+              img.style.opacity = '1';
+              $card.addClass('card--loaded');
+            }
+          });
+
+          // Если картинка уже успела упасть до навешивания обработчика
+          if (img.complete && img.naturalWidth === 0 && targetSrc) {
+            retryLoad();
+          }
+        });
+        return true;
+      };
+
+      if (!bindImg()) {
+        setTimeout(bindImg, 150);
+      }
+    } catch (e) { }
   }
 
   function hidePreview() {
@@ -2877,6 +2932,7 @@
 
     comp.onAppend = function (line) {
       line.onAppend = function (card) {
+        attachImageRetry(card, card.data);
         var origFocus = card.onFocus;
         card.onFocus = function (target, card_data) {
           origFocus(target, card_data);
@@ -2911,6 +2967,7 @@
     };
 
     comp.cardRender = function (obj, element, card) {
+      attachImageRetry(card, element);
       card.onMenu = function (target, card_data) {
         return Utils.menu(target, card_data);
       };
@@ -3008,6 +3065,10 @@
   var Search = {
     title: 'Клубничка',
     search: function (params, oncomplite) {
+      if (Lampa.Storage.field('sisi_parental_enabled')) {
+        oncomplite([]);
+        return;
+      }
       Api.search(params, oncomplite, function () {
         oncomplite([]);
       });
@@ -3258,6 +3319,33 @@
       Lampa.SettingsApi.addParam({
         component: 'sisi',
         param: {
+          name: 'sisi_parental_enabled',
+          type: 'trigger',
+          "default": false
+        },
+        field: {
+          name: 'Родительский контроль',
+          description: 'Запрашивать пароль при входе в «Клубничку» (и скрыть из общего поиска)'
+        }
+      });
+
+      Lampa.SettingsApi.addParam({
+        component: 'sisi',
+        param: {
+          name: 'sisi_parental_pin',
+          type: 'input',
+          values: '',
+          "default": '1234'
+        },
+        field: {
+          name: 'Пароль родительского контроля',
+          description: 'По умолчанию: 1234'
+        }
+      });
+
+      Lampa.SettingsApi.addParam({
+        component: 'sisi',
+        param: {
           name: 'sisi_cors_proxy',
           type: 'input',
           values: '',
@@ -3288,6 +3376,31 @@
         '<div class="menu__text">' + Lampa.Lang.translate('lampac_sisiname') + '</div>' +
         '</li>');
 
+      function checkSisiParental(onSuccess) {
+        if (!Lampa.Storage.field('sisi_parental_enabled')) {
+          onSuccess();
+          return;
+        }
+        var savedPin = String(Lampa.Storage.get('sisi_parental_pin', '1234') || '1234').trim();
+        $('body').addClass('ambience--enable');
+        Lampa.Input.edit({
+          title: 'Введите пароль',
+          value: '',
+          free: true,
+          nosave: true
+        }, function (value) {
+          $('body').removeClass('ambience--enable');
+          if (value !== undefined && String(value).trim() === savedPin) {
+            onSuccess();
+          } else {
+            if (value !== undefined && value !== '') {
+              Lampa.Noty.show('Неверный пароль');
+            }
+            Lampa.Controller.toggle('menu');
+          }
+        });
+      }
+
       button.on('hover:enter', function () {
         if (!Lampa.ParentalControl) {
           Lampa.ParentalControl = {
@@ -3298,37 +3411,39 @@
         }
 
         Lampa.ParentalControl.query(function () {
-          Api.menu(function (data) {
-            var items = [{
-              title: 'Все',
-              icon: getSourceIcon('all'),
-              template: 'selectbox_icon'
-            }].concat(data);
+          checkSisiParental(function () {
+            Api.menu(function (data) {
+              var items = [{
+                title: 'Все',
+                icon: getSourceIcon('all'),
+                template: 'selectbox_icon'
+              }].concat(data);
 
-            Lampa.Select.show({
-              title: 'Сайты',
-              items: items,
-              onSelect: function (a) {
-                if (a.sourceKey) {
-                  Lampa.Activity.push({
-                    url: a.playlist_url,
-                    sourceKey: a.sourceKey,
-                    title: a.title,
-                    component: 'sisi_view_' + Defined.use_api,
-                    page: 1
-                  });
-                } else {
-                  Lampa.Activity.push({
-                    url: '',
-                    title: Lampa.Lang.translate('lampac_sisiname'),
-                    component: 'sisi_' + Defined.use_api,
-                    page: 1
-                  });
+              Lampa.Select.show({
+                title: 'Сайты',
+                items: items,
+                onSelect: function (a) {
+                  if (a.sourceKey) {
+                    Lampa.Activity.push({
+                      url: a.playlist_url,
+                      sourceKey: a.sourceKey,
+                      title: a.title,
+                      component: 'sisi_view_' + Defined.use_api,
+                      page: 1
+                    });
+                  } else {
+                    Lampa.Activity.push({
+                      url: '',
+                      title: Lampa.Lang.translate('lampac_sisiname'),
+                      component: 'sisi_' + Defined.use_api,
+                      page: 1
+                    });
+                  }
+                },
+                onBack: function () {
+                  Lampa.Controller.toggle('menu');
                 }
-              },
-              onBack: function () {
-                Lampa.Controller.toggle('menu');
-              }
+              });
             });
           });
         }, function () { });
