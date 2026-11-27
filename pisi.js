@@ -17,6 +17,7 @@
 
   var network = new Lampa.Reguest();
   var preview_timer, preview_video;
+  var parentalUnlocked = false;
 
   function sourceTitle(title) {
     return Lampa.Utils.capitalizeFirstLetter(title.split('.')[0]);
@@ -3065,7 +3066,7 @@
   var Search = {
     title: 'Клубничка',
     search: function (params, oncomplite) {
-      if (Lampa.Storage.field('sisi_parental_enabled')) {
+      if (Lampa.Storage.field('sisi_parental_enabled') && !parentalUnlocked) {
         oncomplite([]);
         return;
       }
@@ -3316,6 +3317,9 @@
         }
       });
 
+      var parentalItemEl = null;
+      var skipParentalCheck = false;
+
       Lampa.SettingsApi.addParam({
         component: 'sisi',
         param: {
@@ -3326,6 +3330,44 @@
         field: {
           name: 'Родительский контроль',
           description: 'Запрашивать пароль при входе в «Клубничку» (и скрыть из общего поиска)'
+        },
+        onRender: function (item) {
+          parentalItemEl = item;
+        },
+        onChange: function (value) {
+          if (skipParentalCheck) {
+            skipParentalCheck = false;
+            return;
+          }
+          var isTurningOff = value === false || value === 'false';
+          if (!isTurningOff) {
+            parentalUnlocked = false;
+          }
+          if (isTurningOff) {
+            var savedPin = String(Lampa.Storage.get('sisi_parental_pin', '1234') || '1234').trim();
+            $('body').addClass('ambience--enable');
+            Lampa.Input.edit({
+              title: 'Введите текущий пароль для отключения',
+              value: '',
+              free: true,
+              nosave: true
+            }, function (entered) {
+              $('body').removeClass('ambience--enable');
+              Lampa.Controller.toggle('settings');
+              if (entered !== undefined && String(entered).trim() === savedPin) {
+                Lampa.Noty.show('Родительский контроль отключён');
+              } else {
+                skipParentalCheck = true;
+                Lampa.Storage.set('sisi_parental_enabled', true);
+                if (parentalItemEl) {
+                  parentalItemEl.find('.settings-param__value').text(Lampa.Lang.translate('settings_param_yes') || 'Да');
+                }
+                if (entered !== undefined && entered !== '') {
+                  Lampa.Noty.show('Неверный пароль');
+                }
+              }
+            });
+          }
         }
       });
 
@@ -3333,13 +3375,55 @@
         component: 'sisi',
         param: {
           name: 'sisi_parental_pin',
-          type: 'input',
-          values: '',
-          "default": '1234'
+          type: 'button'
         },
         field: {
-          name: 'Пароль родительского контроля',
-          description: 'По умолчанию: 1234'
+          name: 'Сменить пароль родительского контроля',
+          description: 'Нажмите, чтобы задать новый пароль (скрыт в настройках)'
+        },
+        onRender: function (item) {
+          item.find('.settings-param__value').text('••••');
+        },
+        onChange: function () {
+          var askNewPin = function () {
+            $('body').addClass('ambience--enable');
+            Lampa.Input.edit({
+              title: 'Введите новый пароль',
+              value: '',
+              free: true,
+              nosave: true
+            }, function (newPin) {
+              $('body').removeClass('ambience--enable');
+              Lampa.Controller.toggle('settings');
+              if (newPin !== undefined && String(newPin).trim() !== '') {
+                Lampa.Storage.set('sisi_parental_pin', String(newPin).trim());
+                Lampa.Noty.show('Пароль обновлён');
+              }
+            });
+          };
+
+          if (Lampa.Storage.field('sisi_parental_enabled')) {
+            var savedPin = String(Lampa.Storage.get('sisi_parental_pin', '1234') || '1234').trim();
+            $('body').addClass('ambience--enable');
+            Lampa.Input.edit({
+              title: 'Введите текущий пароль',
+              value: '',
+              free: true,
+              nosave: true
+            }, function (entered) {
+              $('body').removeClass('ambience--enable');
+              if (entered !== undefined && String(entered).trim() === savedPin) {
+                askNewPin();
+              } else {
+                Lampa.Controller.toggle('settings');
+                if (entered !== undefined && entered !== '') {
+                  Lampa.Noty.show('Неверный пароль');
+                }
+              }
+            });
+          } else {
+            askNewPin();
+          }
         }
       });
 
@@ -3377,7 +3461,7 @@
         '</li>');
 
       function checkSisiParental(onSuccess) {
-        if (!Lampa.Storage.field('sisi_parental_enabled')) {
+        if (!Lampa.Storage.field('sisi_parental_enabled') || parentalUnlocked) {
           onSuccess();
           return;
         }
@@ -3391,6 +3475,7 @@
         }, function (value) {
           $('body').removeClass('ambience--enable');
           if (value !== undefined && String(value).trim() === savedPin) {
+            parentalUnlocked = true;
             onSuccess();
           } else {
             if (value !== undefined && value !== '') {
