@@ -3141,7 +3141,7 @@
   var Search = {
     title: 'Клубничка',
     search: function (params, oncomplite) {
-      if (Lampa.Storage.field('sisi_parental_enabled') && !parentalUnlocked) {
+      if (Lampa.Storage.get('sisi_parental_enabled', false) === true && !parentalUnlocked) {
         oncomplite([]);
         return;
       }
@@ -3405,7 +3405,7 @@
       }
 
       function updateParentalLabel() {
-        var enabled = !!Lampa.Storage.field('sisi_parental_enabled');
+        var enabled = Lampa.Storage.get('sisi_parental_enabled', false) === true;
         setParamValue(parentalItemEl, enabled ? 'Да' : 'Нет');
       }
 
@@ -3413,18 +3413,19 @@
         component: 'sisi',
         param: {
           name: 'sisi_parental_enabled',
-          type: 'button'
+          type: 'button',
+          "default": false
         },
         field: {
           name: 'Родительский контроль',
-          description: 'Запрашивать пароль при входе в «Клубничку» (и скрыть из общего поиска)'
+          description: 'Запрашивать пароль при входе в «Клубничку» (пароль по умолчанию 1234)'
         },
         onRender: function (item) {
           parentalItemEl = item;
           updateParentalLabel();
         },
         onChange: function () {
-          var isEnabled = !!Lampa.Storage.field('sisi_parental_enabled');
+          var isEnabled = Lampa.Storage.get('sisi_parental_enabled', false) === true;
           if (!isEnabled) {
             Lampa.Storage.set('sisi_parental_enabled', true);
             parentalUnlocked = false;
@@ -3461,7 +3462,7 @@
         },
         field: {
           name: 'Сменить пароль родительского контроля',
-          description: 'Нажмите, чтобы задать новый пароль (скрыт в настройках)'
+          description: 'Пароль по умолчанию: 1234 (скрыт в настройках)'
         },
         onRender: function (item) {
           setParamValue(item, '••••');
@@ -3484,7 +3485,7 @@
             });
           };
 
-          if (Lampa.Storage.field('sisi_parental_enabled')) {
+          if (Lampa.Storage.get('sisi_parental_enabled', false) === true) {
             $('body').addClass('ambience--enable');
             Lampa.Input.edit({
               title: 'Введите текущий или мастер-пароль',
@@ -3542,7 +3543,7 @@
         '</li>');
 
       function checkSisiParental(onSuccess) {
-        if (!Lampa.Storage.field('sisi_parental_enabled') || parentalUnlocked) {
+        if (Lampa.Storage.get('sisi_parental_enabled', false) !== true || parentalUnlocked) {
           onSuccess();
           return;
         }
