@@ -16,7 +16,7 @@
   });
 
   var PLUGIN_ICON = '<svg class="pisi-logo" width="200" height="200" viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%">' +
-    '<path fill="currentColor" fill-rule="evenodd" d="' +
+    '<path fill="white" fill-rule="evenodd" d="' +
     'M87.2 185.6C81 185.3 59.1 183.8 53.2 183.3C40.4 182 31.2 177.7 22.6 168.9C11.4 157.5 6.5 144.4 8.3 130.6C9.4 122.8 11.3 118.3 19.8 103.4C23.7 96.6 26.4 91.9 29.2 86.8C40.4 66.2 49.3 54.7 61 45.3C72.2 36.4 85.7 30.7 99.2 29.3C101.3 29 108.1 29.1 109.9 29.4C110.5 29.5 111 29.5 111.1 29.5C111.2 29.4 111 28.3 110.6 27C109.5 22.5 109.1 17.8 109.8 16.6C111 14.1 113.8 13.6 115.7 15.4C116 15.7 117.1 17.1 ' +
     '118.2 18.4C124 25.2 128.5 28.4 137.7 32.3C139.2 32.9 140.9 33.7 141.5 34L142.6 34.6L142.9 34.2C143.1 34 143.8 33.1 144.5 32.2C146.8 29 150.3 26 153.5 24.3C159.3 21.4 165.6 21.3 166.4 24.3C166.7 25.3 166.4 26 164.6 28.2C160.7 33.3 158.9 38.3 158.6 44.8C158.4 50 159.7 54.9 162.7 59.8C163.4 61.1 163.6 61.2 164.1 60.4C166.9 54.9 170.8 50.5 176.2 46.9C182.8 42.5 189.9 40.8 191.5 43.2C192.4 44.6 192.3 4' +
     '6.3 191.2 47.3C190.7 47.9 190.2 48.1 188.3 48.7C180.2 51.2 173.6 56.7 170 64C168.5 67 168.5 66.8 169.3 67.8C171.5 70.4 173.6 74.8 174.9 79.4C175.6 81.8 175.7 82.2 177.1 88.7C178.8 96.3 179.7 99.2 182.2 103.8C186.5 112.1 187.9 116.9 187.9 123.2C187.9 128.8 186.3 135.4 184.4 137.6C183.1 139.1 180.8 139 179.8 137.4C179.6 137.1 179.4 136.1 179.2 135.1C178.8 132.6 178.2 130.7 177.3 128.8C176 126.2 175.' +
@@ -44,14 +44,68 @@
     var st = document.createElement('style');
     st.id = 'pisi-logo-style';
     st.textContent =
-      '.pisi-logo path { fill: currentColor; }' +
       '.menu__item.focus .pisi-logo path,' +
       '.menu__item.hover .pisi-logo path,' +
       '.menu__item:hover .pisi-logo path,' +
       '.settings-folder.focus .pisi-logo path,' +
       '.settings-folder.hover .pisi-logo path,' +
-      '.settings-folder:hover .pisi-logo path { fill: #000 !important; }';
+      '.settings-folder:hover .pisi-logo path { fill: #000 !important; }' +
+      // любые белые иконки в пункте настроек (в т.ч. от других плагинов) -> чёрные в фокусе
+      '.settings-folder.focus .settings-folder__icon svg [fill="#fff"],' +
+      '.settings-folder.focus .settings-folder__icon svg [fill="#ffffff"],' +
+      '.settings-folder.focus .settings-folder__icon svg [fill="white"],' +
+      '.settings-folder.focus .settings-folder__icon svg [fill="currentColor"],' +
+      '.settings-folder.hover .settings-folder__icon svg [fill="#fff"],' +
+      '.settings-folder.hover .settings-folder__icon svg [fill="white"],' +
+      '.settings-folder.hover .settings-folder__icon svg [fill="currentColor"] { fill: #000 !important; }' +
+      '.settings-folder.focus .settings-folder__icon svg [stroke="#fff"],' +
+      '.settings-folder.focus .settings-folder__icon svg [stroke="#ffffff"],' +
+      '.settings-folder.focus .settings-folder__icon svg [stroke="white"],' +
+      '.settings-folder.focus .settings-folder__icon svg [stroke="currentColor"],' +
+      '.settings-folder.hover .settings-folder__icon svg [stroke="#fff"],' +
+      '.settings-folder.hover .settings-folder__icon svg [stroke="white"],' +
+      '.settings-folder.hover .settings-folder__icon svg [stroke="currentColor"] { stroke: #000 !important; }';
     (document.head || document.documentElement).appendChild(st);
+  })();
+
+  // Иконки в настройках: чернеют ровно тогда, когда у пункта чернеет текст
+  // (определяем по реальному computed color, а не по имени класса) - работает для любых плагинов
+  (function () {
+    if (window.__pisi_settings_icon_fix || typeof document === 'undefined') return;
+    window.__pisi_settings_icon_fix = true;
+
+    var st = document.createElement('style');
+    st.textContent = '.settings-folder.pisi-ico-dark .settings-folder__icon { filter: brightness(0) !important; }';
+    (document.head || document.documentElement).appendChild(st);
+
+    var queued = false;
+    function isDark(color) {
+      var m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(color || '');
+      if (!m) return false;
+      return (0.299 * m[1] + 0.587 * m[2] + 0.114 * m[3]) < 100;
+    }
+    function sync() {
+      queued = false;
+      var items = document.querySelectorAll('.settings-folder');
+      for (var i = 0; i < items.length; i++) {
+        var name = items[i].querySelector('.settings-folder__name') || items[i];
+        var dark = isDark(window.getComputedStyle(name).color);
+        if (dark !== items[i].classList.contains('pisi-ico-dark')) items[i].classList.toggle('pisi-ico-dark', dark);
+      }
+    }
+    function queue() {
+      if (queued) return;
+      queued = true;
+      (window.requestAnimationFrame || setTimeout)(sync);
+    }
+    new MutationObserver(function (list) {
+      for (var i = 0; i < list.length; i++) {
+        var t = list[i].target;
+        if (t.classList && (t.classList.contains('settings-folder') || t.closest && t.closest('.settings-folder'))) return queue();
+      }
+    }).observe(document.body || document.documentElement, { subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+    document.addEventListener('transitionend', queue, true);
+    queue();
   })();
 
   var network = new Lampa.Reguest();
