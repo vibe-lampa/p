@@ -3418,7 +3418,7 @@
         },
         field: {
           name: 'Родительский контроль',
-          description: 'Запрашивать пароль при входе в «Клубничку» (пароль по умолчанию 1234)'
+          description: 'Запрашивать пароль при входе в «Клубничку»'
         },
         onRender: function (item) {
           parentalItemEl = item;
