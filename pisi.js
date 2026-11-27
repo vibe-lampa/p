@@ -15,7 +15,7 @@
     }
   });
 
-  var PLUGIN_ICON = '<svg width="200" height="200" viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%">' +
+  var PLUGIN_ICON = '<svg class="pisi-logo" width="200" height="200" viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%">' +
     '<path fill="currentColor" fill-rule="evenodd" d="' +
     'M87.2 185.6C81 185.3 59.1 183.8 53.2 183.3C40.4 182 31.2 177.7 22.6 168.9C11.4 157.5 6.5 144.4 8.3 130.6C9.4 122.8 11.3 118.3 19.8 103.4C23.7 96.6 26.4 91.9 29.2 86.8C40.4 66.2 49.3 54.7 61 45.3C72.2 36.4 85.7 30.7 99.2 29.3C101.3 29 108.1 29.1 109.9 29.4C110.5 29.5 111 29.5 111.1 29.5C111.2 29.4 111 28.3 110.6 27C109.5 22.5 109.1 17.8 109.8 16.6C111 14.1 113.8 13.6 115.7 15.4C116 15.7 117.1 17.1 ' +
     '118.2 18.4C124 25.2 128.5 28.4 137.7 32.3C139.2 32.9 140.9 33.7 141.5 34L142.6 34.6L142.9 34.2C143.1 34 143.8 33.1 144.5 32.2C146.8 29 150.3 26 153.5 24.3C159.3 21.4 165.6 21.3 166.4 24.3C166.7 25.3 166.4 26 164.6 28.2C160.7 33.3 158.9 38.3 158.6 44.8C158.4 50 159.7 54.9 162.7 59.8C163.4 61.1 163.6 61.2 164.1 60.4C166.9 54.9 170.8 50.5 176.2 46.9C182.8 42.5 189.9 40.8 191.5 43.2C192.4 44.6 192.3 4' +
@@ -37,6 +37,22 @@
     '.6 75.5C164.4 76.6 162.8 76.8 161.7 76C160.4 75.2 160.2 74 160.8 70.7C161 69.6 161.1 68.7 161.1 68.7C161.1 68.1 158.8 69.1 157.7 70.1C156.6 71.2 155.7 73.5 155.9 75.1C156.3 78.8 160.3 81.3 164 80.1ZM113.5 79.8C111 78.4 110.6 75.5 112.7 73.6C113.4 73 114.2 72.8 115.4 72.9C119.2 73.1 120 78.2 116.6 79.7C115.8 80.1 114.2 80.1 113.5 79.8ZM89.9 74.7C89.2 74.5 87.9 73.4 87.6 72.7C87.2 71.8 87.4 69.9 88 ' +
     '69.2C89.3 67.4 91.9 67.1 93.5 68.6C94.9 69.8 95 72.3 93.7 73.6C92.8 74.6 91.2 75 89.9 74.7ZM65.1 67.7C63.6 67 63.1 66.1 63.1 64.4C63.1 62.9 63.6 62.1 64.9 61.3C65.7 60.8 67.6 60.8 68.5 61.2C70.6 62.3 71.1 65.3 69.3 67.1C68.1 68.3 66.6 68.5 65.1 67.7ZM90.4 53.1C87.6 52.3 86.8 48.7 89 46.8C92 44.2 96.4 47.5 94.8 51.1C94.1 52.7 92 53.6 90.4 53.1Z' +
     '"/></svg>';
+
+  // Инверсия логотипа: белый -> чёрный, когда пункт меню / настроек в фокусе
+  (function () {
+    if (typeof document === 'undefined' || document.getElementById('pisi-logo-style')) return;
+    var st = document.createElement('style');
+    st.id = 'pisi-logo-style';
+    st.textContent =
+      '.pisi-logo path { fill: currentColor; }' +
+      '.menu__item.focus .pisi-logo path,' +
+      '.menu__item.hover .pisi-logo path,' +
+      '.menu__item:hover .pisi-logo path,' +
+      '.settings-folder.focus .pisi-logo path,' +
+      '.settings-folder.hover .pisi-logo path,' +
+      '.settings-folder:hover .pisi-logo path { fill: #000 !important; }';
+    (document.head || document.documentElement).appendChild(st);
+  })();
 
   var network = new Lampa.Reguest();
   var preview_timer, preview_video, preview_target;
