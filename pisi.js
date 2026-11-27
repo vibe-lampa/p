@@ -3328,10 +3328,19 @@
 
       var parentalItemEl = null;
 
+      function setParamValue(el, text) {
+        if (!el) return;
+        var valEl = el.find('.settings-param__value');
+        if (!valEl.length) {
+          valEl = $('<div class="settings-param__value"></div>');
+          el.append(valEl);
+        }
+        valEl.text(text);
+      }
+
       function updateParentalLabel() {
-        if (!parentalItemEl) return;
         var enabled = !!Lampa.Storage.field('sisi_parental_enabled');
-        parentalItemEl.find('.settings-param__value').text(enabled ? 'Включён' : 'Выключен');
+        setParamValue(parentalItemEl, enabled ? 'Да' : 'Нет');
       }
 
       Lampa.SettingsApi.addParam({
@@ -3389,7 +3398,7 @@
           description: 'Нажмите, чтобы задать новый пароль (скрыт в настройках)'
         },
         onRender: function (item) {
-          item.find('.settings-param__value').text('••••');
+          setParamValue(item, '••••');
         },
         onChange: function () {
           var askNewPin = function () {
