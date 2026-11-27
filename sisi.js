@@ -7,11 +7,11 @@
     var STORAGE_KEY = 'sisi_blocked_sources';
     var CACHE_KEY = 'sisi_all_sources';
     var EXCLUDED_TITLES = ['закладки', 'история'];
-    var SISI_HOST = 'https://lam.maxvol.pro/sisi';
+    var SISI_HOST = 'http://185.117.152.224:9118/sisi';
 
     var servers = [
-        'https://lam.maxvol.pro/sisi.js',
         'http://185.117.152.224:9118/sisi.js'
+    ];
     ];
     var TIMEOUT_MS = 4000;
 
