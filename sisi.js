@@ -12,7 +12,6 @@
     var servers = [
         'http://185.117.152.224:9118/sisi.js'
     ];
-    ];
     var TIMEOUT_MS = 4000;
 
     function normalizeTitle(title) {
