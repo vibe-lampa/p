@@ -242,17 +242,13 @@
     }
   }
 
+  var CORS_PROXY = 'https://pisi.lampasochka.workers.dev/?url=';
+
   // Безопасный GET запрос через Lampa.Reguest.native с поддержкой опционального CORS-прокси
   function fetchText(url, success, error, customHeaders) {
-    var proxy = Lampa.Storage.get('pisi_cors_proxy', '');
     var targetUrl = url;
-    if (proxy && proxy.trim() !== '') {
-      proxy = proxy.trim();
-      if (proxy.indexOf('{url}') !== -1) {
-        targetUrl = proxy.replace('{url}', encodeURIComponent(url));
-      } else {
-        targetUrl = proxy + encodeURIComponent(url);
-      }
+    if (Lampa.Storage.get('pisi_cors_proxy', false) === true) {
+      targetUrl = CORS_PROXY + encodeURIComponent(url);
     }
 
     var params = {
@@ -3820,13 +3816,12 @@
         component: 'pisi',
         param: {
           name: 'pisi_cors_proxy',
-          type: 'input',
-          values: '',
-          "default": ''
+          type: 'trigger',
+          "default": false
         },
         field: {
           name: 'CORS-прокси (для браузера)',
-          description: 'Оставьте пустым для Android APK / Smart TV. Для браузера например: https://corsproxy.io/?url='
+          description: 'Включите при работе в браузере. Для Android APK / Smart TV оставьте выключенным'
         }
       });
     }
