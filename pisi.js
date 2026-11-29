@@ -243,94 +243,6 @@
   }
 
 
-  // ===== XHamster: ссылки на потоки в странице зашифрованы (hex: [algo][seed x4][xor-данные]) =====
-  var XH_IMUL = Math.imul || function (a, b) {
-    var ah = (a >>> 16) & 0xffff, al = a & 0xffff, bh = (b >>> 16) & 0xffff, bl = b & 0xffff;
-    return ((al * bl) + (((ah * bl + al * bh) << 16) >>> 0) | 0);
-  };
-
-  function xhRng(algo, seed) {
-    var i = seed | 0, e;
-    switch (algo) {
-      case 1: return function () { i = (XH_IMUL(i, 1664525) + 0x3c6ef35f) | 0; return i & 255; };
-      case 2: return function () { i ^= i << 13; i ^= i >>> 17; i ^= i << 5; i |= 0; return i & 255; };
-      case 3: return function () { i = (i + 0x9e3779b9) | 0; e = i; e ^= e >>> 16; e = XH_IMUL(e, 0x85ebca77) | 0; e ^= e >>> 13; e = XH_IMUL(e, 0xc2b2ae3d) | 0; e ^= e >>> 16; return e & 255; };
-      case 4: return function () { i = (i + 0x6d2b79f5) | 0; e = (i << 7) | (i >>> 25); e = (e + 0x9e3779b9) | 0; e ^= e >>> 11; e = XH_IMUL(e, 0x27d4eb2d) | 0; return e & 255; };
-      case 5: return function () { i |= 0; i ^= i << 7; i ^= i >>> 9; i ^= i << 8; i = (i + 0xa5a5a5a5) | 0; return i & 255; };
-      case 6: return function () { i = (XH_IMUL(i, 0x2c9277b5) + 0xac564b05) | 0; return ((i ^ (i >>> 18)) >>> ((i >>> 27) & 31)) & 255; };
-      case 7: return function () { i = (i + 0x9e3779b9) | 0; e = i ^ (i << 5); e = XH_IMUL(e, 0x7feb352d) | 0; e ^= e >>> 15; e = XH_IMUL(e, 0x846ca68b) | 0; return e & 255; };
-    }
-    return null;
-  }
-
-  function xhDecode(str) {
-    if (typeof str !== 'string' || str.length < 12 || (str.length & 1) || !/^[0-9a-fA-F]+$/.test(str)) return null;
-    var b = [], k;
-    for (k = 0; k < str.length; k += 2) b.push(parseInt(str.substr(k, 2), 16));
-    var rng = xhRng(b[0], b[1] | (b[2] << 8) | (b[3] << 16) | (b[4] << 24));
-    if (!rng) return null;
-    var out = '';
-    for (k = 5; k < b.length; k++) out += String.fromCharCode((b[k] ^ rng()) & 255);
-    return /^[\x20-\x7E]+$/.test(out) ? out : null;
-  }
-
-  function xhParseInitials(html) {
-    var initIdx = html.indexOf('window.initials');
-    if (initIdx === -1) return null;
-    var bStart = html.indexOf('{', initIdx);
-    if (bStart === -1) return null;
-    var depth = 0, inStr = false, esc = false;
-    for (var ci = bStart; ci < html.length; ci++) {
-      var ch = html[ci];
-      if (esc) { esc = false; continue; }
-      if (ch === '\\') { esc = true; continue; }
-      if (ch === '"') { inStr = !inStr; continue; }
-      if (inStr) continue;
-      if (ch === '{') depth++;
-      else if (ch === '}') {
-        depth--;
-        if (depth === 0) {
-          try { return JSON.parse(html.slice(bStart, ci + 1)); } catch (e) { return null; }
-        }
-      }
-    }
-    return null;
-  }
-
-  // Возвращает { hls: [urls по приоритету], mp4: {quality: url} }
-  function xhGetStreams(html) {
-    var res = { hls: [], mp4: {} };
-    var dec = function (v) { return v ? (xhDecode(v) || (/^https?:/.test(v) ? v : null)) : null; };
-    var j = xhParseInitials(html);
-    var src = j && j.xplayerSettings && j.xplayerSettings.sources;
-    if (src) {
-      var h = src.hls || {};
-      // h264 раньше av1: av1 на ТВ/в слабых плеерах не играет
-      [h.h264 && h.h264.url, h.h264 && h.h264.fallback, h.av1 && h.av1.url, h.av1 && h.av1.fallback].forEach(function (v) {
-        var u = dec(v);
-        if (u && res.hls.indexOf(u) === -1) res.hls.push(u);
-      });
-      var st = (src.standard && src.standard.h264) || [];
-      st.forEach(function (it) {
-        var u = dec(it && it.url);
-        var q = it && it.quality;
-        if (u && q && q !== 'auto' && /\.mp4(\?|$)/.test(u)) res.mp4[q] = u;
-      });
-    }
-    if (!res.hls.length) {
-      // запасной вариант: открытые m3u8 или любые hex-значения "url"/"fallback"
-      var plain = html.match(/https?:\/\/[^"'\s\\]+\.m3u8[^"'\s\\]*/g) || [];
-      var hexes = html.match(/"(?:url|fallback)":"[0-9a-fA-F]{40,}"/g) || [];
-      hexes.forEach(function (m) {
-        var u = xhDecode(m.replace(/^"[a-z]+":"|"$/g, ''));
-        if (u && /\.m3u8/.test(u)) plain.push(u);
-      });
-      plain.sort(function (a, b) { return (a.indexOf('av1') !== -1) - (b.indexOf('av1') !== -1); });
-      res.hls = plain;
-    }
-    return res;
-  }
-
   var CORS_PROXY = 'https://pisi.lampasochka.workers.dev/?url=';
 
   // Безопасный GET запрос через Lampa.Reguest.native с поддержкой опционального CORS-прокси
@@ -1214,180 +1126,6 @@
       }
     },
 
-    xhamster: {
-      name: 'XHamster',
-      baseUrl: 'https://xhamster.com',
-      sorts: [
-        { title: 'В тренде', value: 'trending' },
-        { title: 'Новое', value: 'newest' },
-        { title: 'Лучшее за неделю', value: 'best-weekly' },
-        { title: 'Лучшее за месяц', value: 'best-monthly' }
-      ],
-      categories: [
-        { title: 'Все', slug: '' },
-        { title: 'Amateur', slug: 'categories/amateur' },
-        { title: 'Anal', slug: 'categories/anal' },
-        { title: 'Asian', slug: 'categories/asian' },
-        { title: 'Big Tits', slug: 'categories/big-tits' },
-        { title: 'Blowjob', slug: 'categories/blowjob' },
-        { title: 'Creampie', slug: 'categories/creampie' },
-        { title: 'Hardcore', slug: 'categories/hardcore' },
-        { title: 'Lesbian', slug: 'categories/lesbian' },
-        { title: 'MILF', slug: 'categories/milf' },
-        { title: 'Teen', slug: 'categories/teen' },
-        { title: 'Threesome', slug: 'categories/threesome' }
-      ],
-      buildUrl: function (params) {
-        var page = params.page || 1;
-        if (params.search) {
-          return 'https://xhamster.com/search/' + encodeURIComponent(params.search) + (page > 1 ? '?page=' + page : '');
-        }
-        if (params.cat) {
-          return 'https://xhamster.com/' + params.cat + (page > 1 ? '/' + page : '');
-        }
-        if (params.sort === 'newest') return 'https://xhamster.com/newest' + (page > 1 ? '/' + page : '');
-        if (params.sort === 'best-weekly') return 'https://xhamster.com/best/weekly' + (page > 1 ? '/' + page : '');
-        if (params.sort === 'best-monthly') return 'https://xhamster.com/best/monthly' + (page > 1 ? '/' + page : '');
-        return page > 1 ? 'https://xhamster.com/' + page : 'https://xhamster.com/';
-      },
-      loadList: function (params, success, error) {
-        var url = this.buildUrl(params);
-        var parseList = function (html) {
-          var list = [];
-          var j = xhParseInitials(html);
-          if (j) {
-            var thumbs = (j.layoutPage && j.layoutPage.videoListProps && j.layoutPage.videoListProps.videoThumbProps) ||
-              (j.trendingVideoListProps && j.trendingVideoListProps.videoThumbProps) ||
-              (j.searchResult && j.searchResult.videoThumbProps) || [];
-            if (!thumbs.length) {
-              var findThumbs = function (obj, depth) {
-                if (!obj || typeof obj !== 'object' || depth > 7) return null;
-                if (Array.isArray(obj)) {
-                  if (obj.length && obj[0] && obj[0].pageURL && obj[0].thumbURL) return obj;
-                  return null;
-                }
-                for (var fk in obj) {
-                  var found = findThumbs(obj[fk], depth + 1);
-                  if (found) return found;
-                }
-                return null;
-              };
-              thumbs = findThumbs(j, 0) || [];
-            }
-            thumbs.forEach(function (v) {
-              if (!v || !v.pageURL) return;
-              list.push({
-                name: v.title || 'Видео',
-                picture: v.thumbURL || '',
-                preview: Utils.pickVideoUrl(v) || '',
-                video: v.pageURL,
-                time: formatDuration(v.duration),
-                needParse: true,
-                source: 'xhamster',
-                bookmark: {}
-              });
-            });
-          }
-          if (!list.length) {
-            var doc = new DOMParser().parseFromString(html, 'text/html');
-            var domItems = doc.querySelectorAll('.video-thumb, [data-video-id]');
-            for (var di = 0; di < domItems.length; di++) {
-              var el = domItems[di];
-              var a = el.querySelector('a[href*="/videos/"]');
-              var img = el.querySelector('img');
-              if (!a || !img) continue;
-              var href = a.getAttribute('href') || '';
-              list.push({
-                name: (img.getAttribute('alt') || a.getAttribute('title') || 'Видео').trim(),
-                picture: img.getAttribute('data-src') || img.getAttribute('src') || '',
-                video: href.indexOf('http') === 0 ? href : 'https://xhamster.com' + href,
-                time: '',
-                needParse: true,
-                source: 'xhamster',
-                bookmark: {}
-              });
-            }
-          }
-          return list;
-        };
-
-        // Cloudflare иногда отвечает 103 Early Hints / редиректом на ru-домен, и нативный запрос падает.
-        // Пробуем несколько вариантов адреса: ru-домен (без редиректа) первым, затем основной, каждый и с cache-bust
-        var withBust = function (u) { return u + (u.indexOf('?') === -1 ? '?' : '&') + '_=' + Date.now(); };
-        var ru = url.indexOf('://xhamster.com') !== -1 ? url.replace('://xhamster.com', '://ru.xhamster.com') : url;
-        var cands = [];
-        [ru, url, withBust(ru), withBust(url)].forEach(function (u) { if (cands.indexOf(u) === -1) cands.push(u); });
-        var tryList = function (i) {
-          if (i >= cands.length) { error(); return; }
-          fetchText(cands[i], function (html) {
-            var list = [];
-            try { list = parseList(html); } catch (e) { }
-            if (list.length) {
-              success({ results: Utils.fixList(list), collection: true, total_pages: 100 });
-            } else {
-              tryList(i + 1);
-            }
-          }, function () { tryList(i + 1); });
-        };
-        tryList(0);
-      },
-      getVideoUrl: function (element, success, error) {
-        var pageUrl = element.video || '';
-        if (pageUrl && pageUrl.indexOf('http') !== 0) pageUrl = 'https://xhamster.com' + pageUrl;
-
-        // Код 103 (Early Hints от Cloudflare) нативный запрос считает ошибкой -> пробуем другие адреса той же страницы
-        var idm = pageUrl.match(/-(\d+)(?:[\/?#]|$)/) || pageUrl.match(/\/videos\/(\d+)/);
-        var vid = idm ? idm[1] : null;
-        var bust = (pageUrl.indexOf('?') === -1 ? '?' : '&') + '_=' + Date.now();
-        var cands = [pageUrl];
-        var swap = pageUrl.indexOf('://ru.xhamster.com') !== -1 ? pageUrl.replace('://ru.xhamster.com', '://xhamster.com') : pageUrl.replace('://xhamster.com', '://ru.xhamster.com');
-        [pageUrl + bust, swap, swap + bust].forEach(function (u) { if (cands.indexOf(u) === -1) cands.push(u); });
-        if (vid) {
-          cands.push('https://xhamster.com/embed/' + vid);
-          cands.push('https://ru.xhamster.com/embed/' + vid);
-        }
-
-        var lastErr = null;
-        var tryNext = function (i) {
-          if (i >= cands.length) {
-            error('Ошибка загрузки XHamster' + (lastErr && lastErr.status ? ' (' + lastErr.status + ')' : ''));
-            return;
-          }
-          fetchText(cands[i], function (html) {
-            var st = xhGetStreams(html);
-            if (!st.hls.length) { tryNext(i + 1); return; }
-            var locked = function (u) { return /referer=force|\/data=\d/.test(u); };
-            // mp4 с referer=force и привязкой к IP отдают 403: ни встроенный, ни внешний плеер Referer не шлёт -> играем HLS
-            var main = null;
-            st.hls.forEach(function (u) { if (!main && !locked(u) && u.indexOf('.av1.') === -1) main = u; });
-            if (!main) st.hls.forEach(function (u) { if (!main && !locked(u)) main = u; });
-            main = main || st.hls[0];
-            var map = { 'Auto (HLS)': main };
-            for (var q in st.mp4) { if (!locked(st.mp4[q])) map[q] = st.mp4[q]; }
-            // варианты качества из мастер-плейлиста (если не получится - остаётся Auto)
-            fetchText(main, function (txt) {
-              var base = main.replace(/[^\/]*$/, '');
-              var lines = String(txt || '').split(/\r?\n/), vars = [];
-              for (var k = 0; k < lines.length; k++) {
-                if (lines[k].indexOf('#EXT-X-STREAM-INF') !== 0) continue;
-                var rs = /RESOLUTION=(\d+)x(\d+)/.exec(lines[k]);
-                var uri = (lines[k + 1] || '').trim();
-                if (!rs || !uri || uri.charAt(0) === '#') continue;
-                vars.push({ h: Math.min(parseInt(rs[1], 10), parseInt(rs[2], 10)), url: /^https?:\/\//i.test(uri) ? uri : base + uri });
-              }
-              vars.sort(function (x, y) { return y.h - x.h; });
-              vars.forEach(function (v) { map[v.h + 'p HLS'] = v.url; });
-              success(main, map);
-            }, function () { success(main, map); });
-          }, function (err) {
-            lastErr = err;
-            tryNext(i + 1);
-          });
-        };
-        tryNext(0);
-      }
-    },
-
     redtube: {
       name: 'Redtube',
       baseUrl: 'https://www.redtube.com',
@@ -2223,12 +1961,14 @@
         { title: 'POV', slug: 'pov' },
         { title: 'Double Penetration', slug: 'double-penetration' }
       ],
-      // videofile.php отдаёт путь в base64, где часть латинских букв подменена кириллическими
+      // videofile.php отдаёт путь в base164 (KVS): алфавит A-Za-z0-9 + '.' и ',' вместо '+' и '/', '~' вместо '=',
+      // а часть латинских букв (A B C E M) подменена кириллическими
       decodePath: function (v) {
         var map = { '\u0410': 'A', '\u0412': 'B', '\u0421': 'C', '\u0415': 'E', '\u041c': 'M', '\u041d': 'H', '\u041a': 'K', '\u041e': 'O', '\u0420': 'P', '\u0422': 'T', '\u0425': 'X',
           '\u0430': 'a', '\u0441': 'c', '\u0435': 'e', '\u043e': 'o', '\u0440': 'p', '\u0445': 'x', '\u0443': 'y' };
         var s = String(v || '').replace(/[\u0400-\u04FF]/g, function (ch) { return map[ch] || ch; });
-        s = s.replace(/~/g, '=').replace(/-/g, '+').replace(/_/g, '/');
+        s = s.replace(/[^A-Za-z0-9.,~]/g, '').replace(/\./g, '+').replace(/,/g, '/').replace(/~/g, '=');
+        s = s.replace(/=+$/, '');
         while (s.length % 4) s += '=';
         try { return atob(s); } catch (e) { return ''; }
       },
@@ -3094,181 +2834,6 @@
       }
     },
 
-    xhamster_gay: {
-      name: 'XHamster Gay',
-      baseUrl: 'https://xhamster.com',
-      categories: [
-        { title: 'Все', slug: 'gay' },
-        { title: 'Twink', slug: 'gay/categories/twinks' },
-        { title: 'Bear', slug: 'gay/categories/bears' },
-        { title: 'Amateur', slug: 'gay/categories/amateur' },
-        { title: 'Bareback', slug: 'gay/categories/bareback' },
-        { title: 'Daddy', slug: 'gay/categories/daddy' }
-      ],
-      buildUrl: function (params) {
-        var page = params.page || 1;
-        if (params.search) {
-          return 'https://xhamster.com/gay/search/' + encodeURIComponent(params.search) + (page > 1 ? '?page=' + page : '');
-        }
-        var cat = params.cat || 'gay';
-        return 'https://xhamster.com/' + cat + (page > 1 ? '/' + page : '');
-      },
-      loadList: function (params, success, error) {
-        Sources.xhamster.loadList.call(this, params, success, error);
-      }
-    },
-
-    rule34video: {
-      name: 'Rule34Video',
-      baseUrl: 'https://rule34video.com',
-      sorts: [
-        { title: 'Новое', value: 'latest-updates' },
-        { title: 'Популярное', value: 'most-popular' },
-        { title: 'Лучшее', value: 'top-rated' }
-      ],
-      categories: [
-        { title: 'Все', slug: '' },
-        { title: '3D', slug: 'categories/3d' },
-        { title: '2D / Animation', slug: 'categories/2d' },
-        { title: 'Anime / Hentai', slug: 'categories/anime' },
-        { title: 'Blender', slug: 'categories/blender' },
-        { title: 'SFM', slug: 'categories/sfm' },
-        { title: 'Overwatch', slug: 'categories/overwatch' },
-        { title: 'Genshin Impact', slug: 'categories/genshin-impact' },
-        { title: 'AI', slug: 'categories/ai' }
-      ],
-      buildUrl: function (params) {
-        var page = params.page || 1;
-        if (params.search) {
-          return this.baseUrl + '/search/' + encodeURIComponent(params.search) + '/' + (page > 1 ? page + '/' : '');
-        }
-        if (params.cat) {
-          return this.baseUrl + '/' + params.cat + '/' + (page > 1 ? page + '/' : '');
-        }
-        var sort = params.sort || 'latest-updates';
-        return this.baseUrl + '/' + sort + '/' + (page > 1 ? page + '/' : '');
-      },
-      loadList: function (params, success, error) {
-        var self = this;
-        var sourceKey = self.baseUrl.indexOf('rule34gen') !== -1 ? 'rule34gen' : 'rule34video';
-        fetchText(self.buildUrl(params), function (html) {
-          try {
-            var parser = new DOMParser();
-            var doc = parser.parseFromString(html, 'text/html');
-            var items = doc.querySelectorAll('a.th.js-open-popup, .item a[href*="/video/"]');
-            var list = [];
-
-            for (var i = 0; i < items.length; i++) {
-              var link = items[i];
-              var href = link.getAttribute('href') || '';
-              if (!href || href.indexOf('/video/') === -1) continue;
-
-              var videoUrl = href.indexOf('http') === 0 ? href : self.baseUrl + href;
-              var img = link.querySelector('img');
-              if (!img) continue;
-
-              var pic = img.getAttribute('data-original') || img.getAttribute('data-src') || img.getAttribute('src') || '';
-              var wrap = link.querySelector('.wrap_image');
-              var previewUrl = wrap ? (wrap.getAttribute('data-preview') || '') : '';
-              var durEl = link.querySelector('.time, .duration');
-              var title = (link.getAttribute('title') || img.getAttribute('alt') || 'Видео').trim();
-
-              list.push({
-                name: title,
-                picture: pic,
-                preview: previewUrl,
-                video: videoUrl,
-                time: durEl ? durEl.textContent.trim() : '',
-                needParse: true,
-                source: sourceKey,
-                bookmark: {}
-              });
-            }
-
-            if (list.length) {
-              success({
-                results: Utils.fixList(list),
-                collection: true,
-                total_pages: 100
-              });
-            } else {
-              error();
-            }
-          } catch (e) {
-            error();
-          }
-        }, error);
-      },
-      getVideoUrl: function (element, success, error) {
-        fetchText(element.video, function (html) {
-          var qualityMap = {};
-          var alt3 = html.match(/video_alt_url3['"]?\s*:\s*['"]([^'"]+)['"]/);
-          var alt2 = html.match(/video_alt_url2['"]?\s*:\s*['"]([^'"]+)['"]/);
-          var alt1 = html.match(/video_alt_url['"]?\s*:\s*['"]([^'"]+)['"]/);
-          var main = html.match(/video_url['"]?\s*:\s*['"]([^'"]+)['"]/);
-
-          if (alt3 && alt3[1] && alt3[1].indexOf('http') === 0) qualityMap['2160p'] = alt3[1];
-          if (alt2 && alt2[1] && alt2[1].indexOf('http') === 0) qualityMap['1080p'] = alt2[1];
-          if (alt1 && alt1[1] && alt1[1].indexOf('http') === 0) qualityMap['720p'] = alt1[1];
-          if (main && main[1] && main[1].indexOf('http') === 0) qualityMap['360p'] = main[1];
-
-          var mainUrl = qualityDefault(qualityMap);
-          if (mainUrl) success(mainUrl, qualityMap);
-          else error('Ссылка на видео не найдена');
-        }, function () {
-          error('Ошибка загрузки страницы');
-        });
-      }
-    },
-
-    rule34gen: {
-      name: 'Rule34Gen (AI)',
-      baseUrl: 'https://rule34gen.com',
-      sorts: [
-        { title: 'Новое', value: 'latest-updates' },
-        { title: 'Популярное', value: 'most-popular' },
-        { title: 'Лучшее', value: 'top-rated' }
-      ],
-      categories: [
-        { title: 'Все', slug: '' },
-        { title: '3D', slug: 'categories/3d' },
-        { title: '2D', slug: 'categories/2d' },
-        { title: 'Anime', slug: 'categories/anime' },
-        { title: 'Realistic', slug: 'categories/realistic' }
-      ],
-      buildUrl: function (params) {
-        return Sources.rule34video.buildUrl.call(this, params);
-      },
-      loadList: function (params, success, error) {
-        Sources.rule34video.loadList.call(this, params, success, error);
-      },
-      getVideoUrl: function (element, success, error) {
-        fetchText(element.video, function (html) {
-          var mp4s = html.match(/https?:\/\/[^"'\s\\]+\.mp4[^"'\s\\]*/g) || [];
-          var seen = {};
-          var unique = [];
-          mp4s.forEach(function (u) {
-            if (u.indexOf('preview') !== -1 || u.indexOf('download=true') !== -1 || u.indexOf('/get_file/') === -1) return;
-            if (!seen[u]) {
-              seen[u] = true;
-              unique.push(u);
-            }
-          });
-          var qualityMap = {};
-          var labels = ['1080p', '720p', '480p', '360p'];
-          unique.forEach(function (u, idx) {
-            var q = labels[idx] || ('MP4 #' + (idx + 1));
-            qualityMap[q] = u;
-          });
-          var mainUrl = qualityDefault(qualityMap);
-          if (mainUrl) success(mainUrl, qualityMap);
-          else error('Ссылка на видео WowXXX не найдена');
-        }, function () {
-          error('Ошибка загрузки страницы');
-        });
-      }
-    },
-
     wowxxx: {
       name: 'WowXXX',
       baseUrl: 'https://www.wowxxx.to',
@@ -3402,29 +2967,6 @@
       },
       loadList: function (params, success, error) {
         Sources.xvideos.loadList.call(this, params, success, error);
-      }
-    },
-
-    xhamster_trans: {
-      name: 'XHamster Trans',
-      baseUrl: 'https://xhamster.com',
-      categories: [
-        { title: 'Все', slug: 'shemale' },
-        { title: 'Solo', slug: 'shemale/categories/solo' },
-        { title: 'Amateur', slug: 'shemale/categories/amateur' },
-        { title: 'Big Cock', slug: 'shemale/categories/big-cock' },
-        { title: 'Bareback', slug: 'shemale/categories/bareback' }
-      ],
-      buildUrl: function (params) {
-        var page = params.page || 1;
-        if (params.search) {
-          return 'https://xhamster.com/shemale/search/' + encodeURIComponent(params.search) + (page > 1 ? '?page=' + page : '');
-        }
-        var cat = params.cat || 'shemale';
-        return 'https://xhamster.com/' + cat + (page > 1 ? '/' + page : '');
-      },
-      loadList: function (params, success, error) {
-        Sources.xhamster.loadList.call(this, params, success, error);
       }
     },
 
@@ -4179,9 +3721,6 @@
   var CatsConfig = {
     eporner: { pages: ['https://www.eporner.com/cats/'] },
     xvideos: { pages: ['https://www.xvideos.com/', 'https://www.xvideos.com/tags'] },
-    xhamster: { pages: ['https://xhamster.com/categories'] },
-    xhamster_gay: { pages: ['https://xhamster.com/gay/categories'] },
-    xhamster_trans: { pages: ['https://xhamster.com/shemale/categories'] },
     redtube: { pages: ['https://www.redtube.com/categories'] },
     youporn: { pages: ['https://www.youporn.com/categories/'] },
     xgroovy: { pages: ['https://xgroovy.com/categories/'] },
@@ -4336,8 +3875,6 @@
     eporner_gay: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="14" r="5"/><path d="M13.5 10.5L19 5M15 5h4v4"/></svg>',
     xvideos: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M6.5 8.5l4 7M10.5 8.5l-4 7M13 8.5l2.5 7 2.5-7"/></svg>',
     xvideos_gay: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9.5" cy="14.5" r="4.5"/><path d="M12.7 11.3L18 6M14 6h4v4"/><path d="M6 7l3 3M9 7l-3 3"/></svg>',
-    xhamster: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8c0-2.5 2-4 3.5-2.5L12 8l2.5-2.5C16 4 18 5.5 18 8v7a5 5 0 0 1-12 0V8z"/><circle cx="9.5" cy="12" r="1" fill="currentColor"/><circle cx="14.5" cy="12" r="1" fill="currentColor"/></svg>',
-    xhamster_gay: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="14" r="5"/><path d="M13.5 10.5L19 5M15 5h4v4"/><circle cx="8.5" cy="13.5" r=".8" fill="currentColor"/><circle cx="11.5" cy="13.5" r=".8" fill="currentColor"/></svg>',
     redtube: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="4"/><polygon points="10 9 16 12 10 15" fill="currentColor" stroke="none"/></svg>',
     youporn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20s-7-4.5-7-9.5A4.2 4.2 0 0 1 12 7.5a4.2 4.2 0 0 1 7 3c0 5-7 9.5-7 9.5z"/><polygon points="10.5 10 14.5 12 10.5 14" fill="currentColor" stroke="none"/></svg>',
     xgroovy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 9l4 6M12 9l-4 6"/><path d="M15 9.5h2.5v5H15"/></svg>',
