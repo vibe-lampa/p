@@ -2039,6 +2039,126 @@
       }
     },
 
+    bongacams: {
+      name: 'BongaCams (Live)',
+      baseUrl: 'https://ru20.bongacams.com',
+      videoHost: 'bcvcdn.com',
+      perPage: 36,
+      categories: [
+        { title: 'Девушки', slug: 'female' }
+      ],
+      hdrs: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json, text/javascript, */*; q=0.01' },
+      // vsid из списка -> хост видеосервера: 22 -> live-edge22, -us77 -> live-edge-us77
+      edgeHost: function (m) {
+        if (m.esid) return String(m.esid);
+        return m.vsid || m.vsid === 0 ? 'live-edge' + m.vsid : '';
+      },
+      hlsUrl: function (host, user) {
+        return 'https://' + host + '.' + this.videoHost + '/hls/stream_' + user + '/playlist.m3u8';
+      },
+      thumbUrl: function (m) {
+        return m.vsid || m.vsid === 0 ? 'https://mobile-edge' + m.vsid + '.' + this.videoHost + '/stream_' + m.username + '.jpg' : '';
+      },
+      makeCard: function (m, picture) {
+        var host = this.edgeHost(m);
+        if (!m.username || !host) return null;
+        var hls = this.hlsUrl(host, m.username);
+        return {
+          name: m.display_name || m.username,
+          picture: picture || this.thumbUrl(m),
+          video: hls,
+          username: m.username,
+          esid: host,
+          time: m.viewers ? m.viewers + ' зрит.' : 'LIVE',
+          needParse: true,
+          source: 'bongacams',
+          bookmark: {}
+        };
+      },
+      // Основной путь: тот же JSON, что дёргает мобильный сайт при прокрутке списка
+      loadList: function (params, success, error) {
+        var self = this;
+        var page = params.page || 1;
+        var tab = params.cat || 'female';
+        var url = this.baseUrl + '/tools/listing_v3.php?livetab=' + encodeURIComponent(tab) +
+          '&is_mobile=true&limit=' + this.perPage + '&offset=' + (this.perPage * (page - 1));
+        if (params.search) url += '&model_search%5Bdisplay_name%5D%5Btext%5D=' + encodeURIComponent(params.search) + '&_online_filter=0';
+
+        // Запасной путь: HTML главной страницы (только 1-я страница), карточки .thumbnail
+        var viaHtml = function () {
+          if (page > 1) { error(); return; }
+          fetchText(self.baseUrl + '/', function (html) {
+            var list = [];
+            try {
+              var doc = new DOMParser().parseFromString(html, 'text/html');
+              var nodes = doc.querySelectorAll('.thumbnail');
+              for (var i = 0; i < nodes.length; i++) {
+                var a = nodes[i].querySelector('a.thm_a');
+                if (!a) continue;
+                var user = a.getAttribute('data-chathost') || nodes[i].getAttribute('data-chathost');
+                var esid = a.getAttribute('data-esid');
+                if (!user || !esid) continue;
+                var img = nodes[i].querySelector('img.profile_image');
+                var vw = nodes[i].querySelector('.bage_viewers');
+                var card = self.makeCard({
+                  username: user,
+                  display_name: nodes[i].getAttribute('data-name') || user,
+                  esid: esid,
+                  viewers: vw ? parseInt(vw.textContent, 10) : 0
+                }, img ? absUrl(img.getAttribute('src') || '', self.baseUrl) : '');
+                if (card) list.push(card);
+              }
+            } catch (e) { }
+            if (list.length) success({ results: Utils.fixList(list), collection: true, total_pages: 1 });
+            else error();
+          }, error);
+        };
+
+        fetchJson(url, function (json) {
+          var models = json && (json.models || (json.data && json.data.models));
+          if (!models || !models.length) { viaHtml(); return; }
+          var list = [];
+          models.forEach(function (m) {
+            if (!m || (m.room && m.room !== 'public')) return;
+            var card = self.makeCard(m, '');
+            if (card) list.push(card);
+          });
+          if (!list.length) { viaHtml(); return; }
+          var total = parseInt(json.total_count, 10) || 0;
+          success({
+            results: Utils.fixList(list),
+            collection: true,
+            total_pages: total ? Math.min(Math.ceil(total / self.perPage), 50) : 30
+          });
+        }, viaHtml, this.hdrs);
+      },
+      getVideoUrl: function (element, success, error) {
+        var self = this;
+        var master = element.video;
+        if (!/^https?:\/\//i.test(master || '')) {
+          if (!element.username || !element.esid) { error('Нет данных стрима'); return; }
+          master = self.hlsUrl(element.esid, element.username);
+        }
+        // Проверяем мастер-плейлист (оффлайн/приват -> ошибка) и достаём варианты качества
+        fetchText(master, function (txt) {
+          if (!txt || txt.indexOf('#EXTM3U') === -1) { error('Стрим оффлайн или приватный'); return; }
+          var q = { 'Авто': master };
+          var lines = txt.split(/\r?\n/);
+          for (var i = 0; i < lines.length; i++) {
+            if (lines[i].indexOf('#EXT-X-STREAM-INF') !== 0) continue;
+            var res = /RESOLUTION=(\d+)x(\d+)/.exec(lines[i]);
+            var uri = lines[i + 1] ? lines[i + 1].trim() : '';
+            if (!uri || uri.charAt(0) === '#') continue;
+            var abs = /^https?:\/\//i.test(uri) ? uri : master.replace(/[^\/]*$/, '') + uri;
+            q[res ? Math.min(res[1], res[2]) + 'p' : 'HLS ' + (i + 1)] = abs;
+          }
+          success(master, q);
+        }, function () {
+          error('Ошибка получения стрима BongaCams');
+        }, { 'Accept': '*/*' });
+      }
+    },
+
     eporner_gay: {
       name: 'Eporner Gay',
       baseUrl: 'https://www.eporner.com',
@@ -4086,6 +4206,7 @@
     xgroovy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 9l4 6M12 9l-4 6"/><path d="M15 9.5h2.5v5H15"/></svg>',
     porntrex: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l2-9 6 4 6-4 2 9H4z"/><circle cx="12" cy="5" r="1.3" fill="currentColor"/></svg>',
     chaturbate: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M7.5 16.5a6.5 6.5 0 0 1 0-9M16.5 7.5a6.5 6.5 0 0 1 0 9M4.5 19.5a10.5 10.5 0 0 1 0-15M19.5 4.5a10.5 10.5 0 0 1 0 15"/></svg>',
+    bongacams: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9 7v10h3.5a2.5 2.5 0 0 0 0-5H9m3.5 0a2.5 2.5 0 0 0 0-5H9"/></svg>',
     cam4: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2.5"/><path d="M16 10l6-3v10l-6-3z"/><circle cx="9" cy="12" r="2.5"/></svg>',
     xxxi: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9.5l3 5M9 9.5l-3 5M11.5 9.5l3 5M14.5 9.5l-3 5M17.5 9.5v5"/></svg>',
     porno365: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9h18M8 2v4M16 2v4"/><polygon points="10.5 12 15 14.5 10.5 17" fill="currentColor" stroke="none"/></svg>',
