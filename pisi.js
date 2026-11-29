@@ -1887,52 +1887,155 @@
     cam4: {
       name: 'Cam4 (Live)',
       baseUrl: 'https://www.cam4.com',
+      sorts: [
+        { title: 'В тренде', value: 'trending' },
+        { title: 'Больше зрителей', value: 'mostViewers' }
+      ],
       categories: [
-        { title: 'Все', slug: '' },
-        { title: 'Девушки', slug: 'female' },
+        { title: 'Девушки', slug: '' },
         { title: 'Пары', slug: 'couple' },
         { title: 'Парни', slug: 'male' },
         { title: 'Трансы', slug: 'shemale' }
       ],
-      buildUrl: function (params) {
-        var page = params.page || 1;
-        var url = 'https://www.cam4.com/directoryCams?directoryJson=true&online=true&page=' + page;
-        if (params.cat) url += '&gender=' + encodeURIComponent(params.cat);
-        return url;
+      perPage: 60,
+      // Карточки из ответа GraphQL / из apolloState страницы: берём только публичные шоу с живым превью-HLS
+      makeList: function (items, q) {
+        var list = [];
+        (items || []).forEach(function (c) {
+          if (!c || !c.username || !c.preview || !c.preview.src) return;
+          if (c.showType && c.showType !== 'PUBLIC_SHOW') return;
+          if (q) {
+            var tags = (c.tags || []).map(function (t) { return t && t.name || ''; }).join(' ');
+            if ((c.username + ' ' + tags).toLowerCase().indexOf(q) === -1) return;
+          }
+          var src = absUrl(c.preview.src, 'https://www.cam4.com');
+          list.push({
+            name: c.username + (c.country ? ' (' + String(c.country).toUpperCase() + ')' : ''),
+            picture: c.preview.poster || c.profileImageURL || '',
+            video: src,
+            username: c.username,
+            time: c.viewers ? c.viewers + ' зрит.' : 'LIVE',
+            needParse: true,
+            source: 'cam4',
+            bookmark: {}
+          });
+        });
+        return list;
+      },
+      // Вытаскиваем window.apolloState из HTML и собираем список в порядке выдачи
+      parseApollo: function (html) {
+        var key = 'window.apolloState = ';
+        var i = html.indexOf(key);
+        if (i < 0) return [];
+        i += key.length;
+        var depth = 0, inStr = false, esc = false, end = -1;
+        for (var p = i; p < html.length; p++) {
+          var ch = html.charAt(p);
+          if (inStr) {
+            if (esc) esc = false;
+            else if (ch === '\\') esc = true;
+            else if (ch === '"') inStr = false;
+          } else if (ch === '"') inStr = true;
+          else if (ch === '{') depth++;
+          else if (ch === '}') { depth--; if (depth === 0) { end = p + 1; break; } }
+        }
+        if (end < 0) return [];
+        var state = JSON.parse(html.slice(i, end));
+        var root = state.ROOT_QUERY || {};
+        var items = [];
+        Object.keys(root).forEach(function (k) {
+          if (k.indexOf('broadcasts(') !== 0 || !root[k] || !root[k].items) return;
+          root[k].items.forEach(function (ref) {
+            var o = ref && ref.__ref ? state[ref.__ref] : null;
+            if (o) {
+              // теги лежат вложенными объектами
+              items.push(o);
+            }
+          });
+        });
+        if (!items.length) {
+          Object.keys(state).forEach(function (k) { if (k.indexOf('BroadcastItem:') === 0) items.push(state[k]); });
+        }
+        return items;
       },
       loadList: function (params, success, error) {
-        fetchJson(this.buildUrl(params), function (arr) {
-          if (!Array.isArray(arr) || !arr.length) {
-            error();
-            return;
-          }
-          var q = (params.search || '').toLowerCase();
-          var list = arr.filter(function (c) {
-            if (!c || !c.hlsPreviewUrl) return false;
-            if (!q) return true;
-            return (c.username || '').toLowerCase().indexOf(q) !== -1 || (c.statusMessage || '').toLowerCase().indexOf(q) !== -1;
-          }).map(function (c) {
-            return {
-              name: c.username + (c.statusMessage ? ' — ' + c.statusMessage : ''),
-              picture: c.snapshotImageLink || c.profileImageLink || '',
-              video: c.hlsPreviewUrl,
-              time: c.viewers ? c.viewers + ' зрит.' : 'LIVE',
-              needParse: false,
-              source: 'cam4',
-              qualitys: { 'Live HLS': c.hlsPreviewUrl },
-              bookmark: {}
-            };
-          });
-          if (list.length) {
-            success({
-              results: Utils.fixList(list),
-              collection: true,
-              total_pages: 30
+        var self = this;
+        var page = params.page || 1;
+        var gender = params.cat || 'female';
+        var order = params.sort || 'trending';
+        var q = (params.search || '').toLowerCase();
+
+        var finish = function (items, total) {
+          var list = self.makeList(items, q);
+          if (!list.length) return false;
+          var pages = total ? Math.min(Math.ceil(total / self.perPage), 30) : 30;
+          success({ results: Utils.fixList(list), collection: true, total_pages: pages || 1 });
+          return true;
+        };
+
+        // 3) старый API (запасной)
+        var legacy = function () {
+          var url = 'https://www.cam4.com/directoryCams?directoryJson=true&online=true&page=' + page;
+          if (params.cat) url += '&gender=' + encodeURIComponent(params.cat);
+          fetchJson(url, function (arr) {
+            if (!Array.isArray(arr) || !arr.length) { error(); return; }
+            var list = arr.filter(function (c) {
+              if (!c || !c.hlsPreviewUrl) return false;
+              if (!q) return true;
+              return (c.username || '').toLowerCase().indexOf(q) !== -1 || (c.statusMessage || '').toLowerCase().indexOf(q) !== -1;
+            }).map(function (c) {
+              return {
+                name: c.username + (c.statusMessage ? ' — ' + c.statusMessage : ''),
+                picture: c.snapshotImageLink || c.profileImageLink || '',
+                video: c.hlsPreviewUrl,
+                username: c.username,
+                time: c.viewers ? c.viewers + ' зрит.' : 'LIVE',
+                needParse: true,
+                source: 'cam4',
+                bookmark: {}
+              };
             });
-          } else {
-            error();
-          }
-        }, error);
+            if (list.length) success({ results: Utils.fixList(list), collection: true, total_pages: 30 });
+            else error();
+          }, error);
+        };
+
+        // 2) HTML страницы со встроенным apolloState
+        var viaHtml = function () {
+          var url = 'https://www.cam4.com/' + gender + (page > 1 ? '?page=' + page : '');
+          fetchText(url, function (html) {
+            try {
+              if (finish(self.parseApollo(html), 0)) return;
+            } catch (e) { }
+            legacy();
+          }, legacy);
+        };
+
+        // 1) GraphQL (то же, что дёргает сам сайт)
+        var query = 'query q($input: BroadcastsInput){broadcasts(input: $input){total items{... on BroadcastItem{id username country gender viewers showType profileImageURL preview{sourceType src poster orientation} tags{name}}}}}';
+        var variables = { input: { cursor: { first: self.perPage, offset: self.perPage * (page - 1) }, filters: [], gender: gender, orderBy: order } };
+        var gqlUrl = 'https://www.cam4.com/graph?operationName=q&query=' + encodeURIComponent(query) + '&variables=' + encodeURIComponent(JSON.stringify(variables));
+        fetchJson(gqlUrl, function (json) {
+          var b = json && json.data && json.data.broadcasts;
+          if (b && b.items && finish(b.items, b.total)) return;
+          viaHtml();
+        }, viaHtml, { 'apollo-require-preflight': 'true' });
+      },
+      // Реальный поток берём из streamInfo (как сайт), а не из preview.src
+      getVideoUrl: function (element, success, error) {
+        var user = element.username || String(element.name || '').replace(/\s*[(—].*$/, '');
+        if (!user) { error('Нет username'); return; }
+        var url = 'https://www.cam4.com/rest/v1.0/profile/' + encodeURIComponent(user) + '/streamInfo';
+        fetchJson(url, function (d) {
+          var q = {};
+          if (d && d.edgeURL) q['Live HLS (edge)'] = d.edgeURL;
+          if (d && d.cdnURL) q['Live HLS (CDN)'] = d.cdnURL;
+          var main = q['Live HLS (edge)'] || q['Live HLS (CDN)'];
+          if (main) success(main, q);
+          else error('Стрим оффлайн или приватный');
+        }, function () {
+          error('Ошибка получения стрима Cam4');
+        });
       }
     },
 
