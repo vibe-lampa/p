@@ -357,8 +357,18 @@
       params.headers = headers;
     }
 
+    // Cloudflare шлёт 103 Early Hints: нативный запрос Lampa принимает его за итоговый ответ и падает.
+    // Ошибка детерминированная (повторы и смена адреса не помогают), поэтому один раз идём через прокси
+    var is103 = function (e) {
+      var t = '';
+      try { t = String((e && (e.responseText || e.statusText || e.message || e.error)) || '') + ' ' + JSON.stringify(e); } catch (x) { }
+      return /Invalid response from server:?\s*103|\b103\b/.test(t);
+    };
+    var proxyUsed = Lampa.Storage.get('pisi_cors_proxy', false) === true;
+    var canFallback = !proxyUsed && Lampa.Storage.get('pisi_proxy_fallback', true) !== false;
+
     // 4-й аргумент - data (false для GET), 5-й аргумент - params
-    var doRequest = function (attempt) {
+    var doRequest = function (attempt, target, viaFallback) {
       var reqParams = {
         dataType: 'text',
         timeout: 25000
@@ -370,27 +380,29 @@
       }
 
       var req = new Lampa.Reguest();
-      req.native(targetUrl, function (res) {
+      req.native(target, function (res) {
         if (typeof res === 'object' && res !== null) {
           try {
             res = JSON.stringify(res);
           } catch (e) { }
         }
         if ((!res || res === '') && attempt < 2) {
-          setTimeout(function () { doRequest(attempt + 1); }, 500);
+          setTimeout(function () { doRequest(attempt + 1, target, viaFallback); }, 500);
           return;
         }
         rememberHtml(url, res || '');
         success(res || '');
       }, function (e) {
-        if (attempt < 2) {
-          setTimeout(function () { doRequest(attempt + 1); }, 500);
+        if (!viaFallback && canFallback && is103(e)) {
+          doRequest(0, CORS_PROXY + encodeURIComponent(url), true);
+        } else if (attempt < 2 && !(viaFallback && is103(e))) {
+          setTimeout(function () { doRequest(attempt + 1, target, viaFallback); }, 500);
         } else if (error) {
           error(e);
         }
       }, false, reqParams);
     };
-    doRequest(0);
+    doRequest(0, targetUrl, false);
   }
 
   function fetchJson(url, success, error, customHeaders) {
