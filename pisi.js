@@ -854,6 +854,119 @@
     menu: menu
   };
 
+  // ---------- Помощники для источников Vtrahe / Lenporno / Ebasos / XXXPerevod ----------
+
+  // KVS-плеер: достаём ссылки качества из flashvars (video_url, video_alt_url, video_alt_url2 ...)
+  function kvsQualities(html, base) {
+    var map = {};
+    var keys = ['video_url', 'video_alt_url', 'video_alt_url2', 'video_alt_url3', 'video_alt_url4', 'video_alt_url5'];
+    keys.forEach(function (k) {
+      var u = html.match(new RegExp(k + '[\'"]?\\s*:\\s*[\'"]([^\'"]+)[\'"]'));
+      if (!u || !u[1] || u[1].indexOf('function/') === 0) return;
+      var url = absUrl(u[1], base);
+      if (!/^https?:\/\//i.test(url)) return;
+      var t = html.match(new RegExp(k + '_text[\'"]?\\s*:\\s*[\'"]([^\'"]+)[\'"]'));
+      var label = t && t[1] ? t[1] : '';
+      if (!label) {
+        var q = url.match(/_(\d{3,4}p)\.mp4/i);
+        label = q ? q[1] : (k === 'video_url' ? '480p' : k.replace('video_alt_url', 'alt'));
+      }
+      map[label] = url;
+    });
+    return map;
+  }
+
+  // Движок с карточками .innercont (.preview_screen / .preview_title): Vtrahe и Lenporno
+  function previewCardsList(html, base, path, sourceKey) {
+    var doc = new DOMParser().parseFromString(html, 'text/html');
+    var cards = doc.querySelectorAll('.innercont');
+    var list = [];
+    for (var i = 0; i < cards.length; i++) {
+      var card = cards[i];
+      var link = card.querySelector('.preview_screen a[href]') || card.querySelector('.preview_title a[href]');
+      if (!link) continue;
+      var href = link.getAttribute('href') || '';
+      if (href.indexOf(path) < 0) continue;
+      var img = card.querySelector('img');
+      var titleEl = card.querySelector('.preview_title a');
+      var durEl = card.querySelector('.dlit, .duration');
+      var pic = img ? (img.getAttribute('data-src') || img.getAttribute('data-original') || img.getAttribute('src') || '') : '';
+      var title = (titleEl ? titleEl.textContent : '') || (img ? (img.getAttribute('title') || img.getAttribute('alt')) : '') || 'Видео';
+      list.push({
+        name: title.replace(/\s+/g, ' ').trim(),
+        picture: absUrl(pic, base),
+        video: absUrl(href, base),
+        time: durEl ? durEl.textContent.trim() : '',
+        needParse: true,
+        source: sourceKey,
+        bookmark: {}
+      });
+    }
+    return list;
+  }
+
+  // KVS-движок: карточки .item
+  function kvsItemsList(html, base, path, sourceKey) {
+    var doc = new DOMParser().parseFromString(html, 'text/html');
+    var items = doc.querySelectorAll('.item');
+    var list = [];
+    for (var i = 0; i < items.length; i++) {
+      var item = items[i];
+      var link = item.querySelector('a[href*="' + path + '"]');
+      var img = item.querySelector('img');
+      if (!link || !img) continue;
+      var titleEl = item.querySelector('.title');
+      var durEl = item.querySelector('.duration');
+      var pic = img.getAttribute('data-original') || img.getAttribute('data-src') || img.getAttribute('src') || '';
+      if (/^data:/i.test(pic) || /load\.png/i.test(pic)) pic = img.getAttribute('data-original') || '';
+      var title = (link.getAttribute('title') || (titleEl ? titleEl.textContent : '') || img.getAttribute('alt') || 'Видео');
+      var prev = img.getAttribute('data-preview') || '';
+      list.push({
+        name: title.replace(/\s+/g, ' ').replace(/\.$/, '').trim(),
+        picture: absUrl(pic, base),
+        preview: prev ? absUrl(prev, base) : '',
+        video: absUrl(link.getAttribute('href') || '', base),
+        time: durEl ? durEl.textContent.replace(/\s+/g, '').trim() : '',
+        needParse: true,
+        source: sourceKey,
+        bookmark: {}
+      });
+    }
+    return list;
+  }
+
+  // KVS-адрес списка: /, /latest-updates/N/, /top-rated/N/, /most-popular/N/, /categories/x/N/, /search/q/N/
+  function kvsBuildUrl(base, params, sortMap) {
+    var page = params.page || 1;
+    var tail = page > 1 ? page + '/' : '';
+    if (params.search) return base + '/search/' + encodeURIComponent(params.search) + '/' + tail;
+    if (params.cat) return base + '/' + params.cat + '/' + tail;
+    if (params.sort && sortMap[params.sort]) return base + '/' + sortMap[params.sort] + '/' + tail;
+    return base + '/' + (page > 1 ? 'latest-updates/' + page + '/' : '');
+  }
+
+  // DLE-адрес списка: /, /top/, /anal/, /page/N/, поиск через index.php?do=search
+  function dleBuildUrl(base, params, sortMap) {
+    var page = params.page || 1;
+    if (params.search) {
+      return base + '/index.php?do=search&subaction=search&story=' + encodeURIComponent(params.search) + (page > 1 ? '&search_start=' + page : '');
+    }
+    var path = params.cat ? params.cat + '/' : (params.sort && sortMap[params.sort] ? sortMap[params.sort] + '/' : '');
+    return base + '/' + path + (page > 1 ? 'page/' + page + '/' : '');
+  }
+
+  function wrapList(list, params, success, error) {
+    if (list.length) {
+      success({
+        results: Utils.fixList(list),
+        collection: true,
+        total_pages: params.search ? 1 : 100
+      });
+    } else {
+      error();
+    }
+  }
+
   // ============================================
   // ПАРСЕРЫ САЙТОВ (ПРЯМАЯ РАБОТА ИЗ ЛАМПЫ)
   // ============================================
@@ -3055,6 +3168,625 @@
           error('Ошибка загрузки страницы');
         });
       }
+    },
+
+    spankbang: {
+      name: 'SpankBang',
+      baseUrl: 'https://spankbang.party',
+      sorts: [
+        { title: 'Новое', value: 'new_videos' },
+        { title: 'Тренды', value: 'trending_videos' },
+        { title: 'Популярное за месяц', value: 'most_popular' }
+      ],
+      categories: [
+        { title: 'Все', slug: '' },
+        { title: 'Amateur', slug: 'amateur' },
+        { title: 'Anal', slug: 'anal' },
+        { title: 'Asian', slug: 'asian' },
+        { title: 'Big Tits', slug: 'big+tits' },
+        { title: 'Blowjob', slug: 'blowjob' },
+        { title: 'Creampie', slug: 'creampie' },
+        { title: 'Lesbian', slug: 'lesbian' },
+        { title: 'MILF', slug: 'milf' },
+        { title: 'Russian', slug: 'russian' },
+        { title: 'Teen', slug: 'teen' },
+        { title: 'Threesome', slug: 'threesome' }
+      ],
+      buildUrl: function (params) {
+        var page = params.page || 1;
+        var base = 'https://spankbang.party/';
+        var pg = page > 1 ? page + '/' : '';
+        if (params.search) {
+          return base + 's/' + encodeURIComponent(params.search).replace(/%20/g, '+') + '/' + pg;
+        }
+        if (params.cat) {
+          return base + 's/' + params.cat + '/' + pg;
+        }
+        if (params.sort === 'trending_videos') return base + 'trending_videos/' + pg;
+        if (params.sort === 'most_popular') return base + 'most_popular/' + pg + '?p=m';
+        return base + 'new_videos/' + pg;
+      },
+      loadList: function (params, success, error) {
+        fetchText(this.buildUrl(params), function (html) {
+          try {
+            var parser = new DOMParser();
+            var doc = parser.parseFromString(html, 'text/html');
+            var items = doc.querySelectorAll('[data-testid="video-item"], .js-video-item');
+            var list = [];
+            var seen = {};
+
+            for (var i = 0; i < items.length; i++) {
+              var item = items[i];
+              var link = item.querySelector('a[href*="/video/"]');
+              var img = item.querySelector('img');
+              if (!link || !img) continue;
+
+              var href = link.getAttribute('href') || '';
+              if (!href || seen[href]) continue;
+              seen[href] = true;
+
+              var videoUrl = href.indexOf('http') === 0 ? href : 'https://spankbang.party' + href;
+              var pic = img.getAttribute('src') || img.getAttribute('data-src') || '';
+              if (pic.indexOf('//') === 0) pic = 'https:' + pic;
+              pic = pic.replace('/w:300/', '/w:500/');
+
+              var srcEl = item.querySelector('video source');
+              var previewUrl = srcEl ? (srcEl.getAttribute('data-src') || srcEl.getAttribute('src') || '') : '';
+              if (previewUrl.indexOf('//') === 0) previewUrl = 'https:' + previewUrl;
+
+              var durEl = item.querySelector('[data-testid="video-item-length"]');
+              var titleEl = item.querySelector('p a[title], a[title][href*="/video/"]');
+              var title = ((titleEl && titleEl.getAttribute('title')) || img.getAttribute('alt') || 'Видео').trim();
+
+              list.push({
+                name: title,
+                picture: pic,
+                video: videoUrl,
+                time: durEl ? durEl.textContent.replace(/\s+/g, ' ').trim() : '',
+                preview: previewUrl,
+                needParse: true,
+                source: 'spankbang',
+                bookmark: {}
+              });
+            }
+
+            if (list.length) {
+              success({
+                results: Utils.fixList(list),
+                collection: true,
+                total_pages: 100
+              });
+            } else {
+              error();
+            }
+          } catch (e) {
+            error();
+          }
+        }, error);
+      },
+      getVideoUrl: function (element, success, error) {
+        fetchText(element.video, function (html) {
+          var block = html.match(/var\s+stream_data\s*=\s*(\{[\s\S]*?\});/);
+          var data = block ? block[1] : html;
+
+          function first(key) {
+            var m = data.match(new RegExp("['\"]" + key + "['\"]\\s*:\\s*\\[\\s*['\"]([^'\"]+)['\"]"));
+            return m ? m[1].replace(/\\\//g, '/').replace(/&amp;/g, '&') : '';
+          }
+
+          var mp4Map = {};
+          [['4k', '2160p'], ['1080p', '1080p'], ['720p', '720p'], ['480p', '480p'], ['320p', '320p'], ['240p', '240p']].forEach(function (q) {
+            var u = first(q[0]);
+            if (u) mp4Map[q[1]] = u;
+          });
+          var hls = first('m3u8');
+
+          var qualityMap = {};
+          var mainUrl = '';
+          if (preferMp4() && Object.keys(mp4Map).length) {
+            for (var k in mp4Map) qualityMap[k] = mp4Map[k];
+            if (hls) qualityMap['HLS'] = hls;
+            mainUrl = qualityDefault(mp4Map);
+          } else if (hls) {
+            qualityMap['HLS'] = hls;
+            for (var k2 in mp4Map) qualityMap[k2] = mp4Map[k2];
+            mainUrl = hls;
+          } else {
+            for (var k3 in mp4Map) qualityMap[k3] = mp4Map[k3];
+            mainUrl = qualityDefault(mp4Map);
+          }
+
+          if (mainUrl) success(mainUrl, qualityMap);
+          else error('Ссылка на видео SpankBang не найдена');
+        }, function () {
+          error('Ошибка загрузки страницы');
+        });
+      }
+    },
+
+    youjizz: {
+      name: 'YouJizz',
+      baseUrl: 'https://www.youjizz.com',
+      sorts: [
+        { title: 'Новое', value: 'newest-clips' },
+        { title: 'Популярное', value: 'most-popular' },
+        { title: 'Тренды', value: 'trending' },
+        { title: 'Лучший рейтинг', value: 'top-rated' },
+        { title: 'Лучшее за месяц', value: 'top-rated-month' },
+        { title: 'Лучшее за неделю', value: 'top-rated-week' }
+      ],
+      categories: [
+        { title: 'Все', slug: '' },
+        { title: 'Anal', slug: 'anal' },
+        { title: 'Asian', slug: 'asian' },
+        { title: 'BBC', slug: 'bbc' },
+        { title: 'Big Tits', slug: 'big-tits' },
+        { title: 'Brunette', slug: 'brunette' },
+        { title: 'Casting', slug: 'casting' },
+        { title: 'Creampie', slug: 'creampie' },
+        { title: 'Cuckold', slug: 'cuckold' },
+        { title: 'Interracial', slug: 'interracial' },
+        { title: 'Japanese', slug: 'japanese' },
+        { title: 'Compilation', slug: 'compilation' }
+      ],
+      buildUrl: function (params) {
+        var page = params.page || 1;
+        var base = 'https://www.youjizz.com/';
+        if (params.search) {
+          var q = encodeURIComponent(String(params.search).trim().replace(/\s+/g, '-'));
+          return base + 'search/' + q + '-' + page + '.html';
+        }
+        if (params.cat) {
+          return base + 'categories/' + params.cat + '-' + page + '.html';
+        }
+        return base + (params.sort || 'newest-clips') + '/' + page + '.html';
+      },
+      loadList: function (params, success, error) {
+        fetchText(this.buildUrl(params), function (html) {
+          try {
+            var parser = new DOMParser();
+            var doc = parser.parseFromString(html, 'text/html');
+            var items = doc.querySelectorAll('.video-thumb');
+            var list = [];
+            var seen = {};
+
+            for (var i = 0; i < items.length; i++) {
+              var item = items[i];
+              var link = item.querySelector('a.frame[href*="/videos/"], a[href*="/videos/"]');
+              var img = item.querySelector('img');
+              if (!link || !img) continue;
+
+              var href = link.getAttribute('href') || '';
+              if (!href || seen[href]) continue;
+              seen[href] = true;
+
+              var videoUrl = href.indexOf('http') === 0 ? href : 'https://www.youjizz.com' + href;
+              var pic = img.getAttribute('data-original') || img.getAttribute('src') || '';
+              if (pic.indexOf('//') === 0) pic = 'https:' + pic;
+              if (pic.indexOf('spacer.gif') !== -1) continue;
+
+              var previewUrl = (link.getAttribute('data-clip') || '').replace(/&amp;/g, '&');
+              if (previewUrl.indexOf('//') === 0) previewUrl = 'https:' + previewUrl;
+
+              var titleEl = item.querySelector('.video-title a');
+              var durEl = item.querySelector('.time');
+              var title = ((titleEl && titleEl.textContent) || img.getAttribute('alt') || 'Видео').trim();
+
+              list.push({
+                name: title,
+                picture: pic,
+                video: videoUrl,
+                time: durEl ? durEl.textContent.replace(/[\s ]+/g, ' ').trim() : '',
+                preview: previewUrl,
+                needParse: true,
+                source: 'youjizz',
+                bookmark: {}
+              });
+            }
+
+            if (list.length) {
+              success({
+                results: Utils.fixList(list),
+                collection: true,
+                total_pages: 100
+              });
+            } else {
+              error();
+            }
+          } catch (e) {
+            error();
+          }
+        }, error);
+      },
+      getVideoUrl: function (element, success, error) {
+        fetchText(element.video, function (html) {
+          var m = html.match(/var\s+dataEncodings\s*=\s*(\[[\s\S]*?\]);/);
+          var encs = null;
+          try { encs = m ? JSON.parse(m[1]) : null; } catch (e) { }
+          if (!encs || !encs.length) {
+            error('Потоки YouJizz не найдены');
+            return;
+          }
+
+          function fix(u) {
+            u = String(u || '').replace(/&amp;/g, '&');
+            return u.indexOf('//') === 0 ? 'https:' + u : u;
+          }
+
+          var mp4Map = {};
+          var hls = '';
+          encs.forEach(function (e) {
+            if (!e || !e.filename) return;
+            var isHls = e.filename.indexOf('_hls') !== -1;
+            if (isHls) {
+              if (String(e.quality) === 'Auto') hls = fix(e.filename);
+            } else {
+              mp4Map[String(e.quality).replace(/p$/, '') + 'p'] = fix(e.filename);
+            }
+          });
+
+          // от высокого качества к низкому
+          var sortedKeys = Object.keys(mp4Map).sort(function (a, b) { return parseInt(b, 10) - parseInt(a, 10); });
+          var sortedMp4 = {};
+          sortedKeys.forEach(function (k) { sortedMp4[k] = mp4Map[k]; });
+
+          var qualityMap = {};
+          var mainUrl = '';
+          if (preferMp4() && sortedKeys.length) {
+            for (var k in sortedMp4) qualityMap[k] = sortedMp4[k];
+            if (hls) qualityMap['HLS'] = hls;
+            mainUrl = qualityDefault(sortedMp4);
+          } else if (hls) {
+            qualityMap['HLS'] = hls;
+            for (var k2 in sortedMp4) qualityMap[k2] = sortedMp4[k2];
+            mainUrl = hls;
+          } else {
+            for (var k3 in sortedMp4) qualityMap[k3] = sortedMp4[k3];
+            mainUrl = qualityDefault(sortedMp4);
+          }
+
+          if (mainUrl) success(mainUrl, qualityMap);
+          else error('Ссылка на видео YouJizz не найдена');
+        }, function () {
+          error('Ошибка загрузки страницы');
+        });
+      }
+    },
+
+    vtrahe: {
+      name: 'Vtrahe',
+      baseUrl: 'https://m.vtrahexxx.net',
+      sorts: [
+        { title: 'Новое', value: 'new' },
+        { title: 'Рейтинговое', value: 'top' },
+        { title: 'Популярное', value: 'popular' }
+      ],
+      categories: [
+        { title: 'Все', slug: '' },
+        { title: 'Азиатки', slug: 'aziatki' },
+        { title: 'Анал', slug: 'anal' },
+        { title: 'БДСМ', slug: 'bdsm' },
+        { title: 'Блондинки', slug: 'blondinki' },
+        { title: 'Большие дойки', slug: 'bolshiye-doyki' },
+        { title: 'Большие попки', slug: 'bolshiye-popki' },
+        { title: 'Большие члены', slug: 'bolshiye-chleny' },
+        { title: 'Брюнетки', slug: 'bryunetki' },
+        { title: 'В ванной', slug: 'v-vannoy' },
+        { title: 'В латексе', slug: 'v-latekse' },
+        { title: 'В лосинах', slug: 'v-losinakh' },
+        { title: 'В машине', slug: 'v-mashine' },
+        { title: 'В офисе', slug: 'v-ofise' },
+        { title: 'В чулках', slug: 'v-chulkakh' },
+        { title: 'Волосатые', slug: 'volosatyye' },
+        { title: 'Групповое', slug: 'gruppovoye' },
+        { title: 'Двойное проникновение', slug: 'dvoynoye-proniknoveniye' },
+        { title: 'Домашнее', slug: 'domashneye' },
+        { title: 'Доминирование', slug: 'dominirovaniye' },
+        { title: 'Дрочка', slug: 'drochka' },
+        { title: 'Жены', slug: 'zheny' },
+        { title: 'Жесткое', slug: 'zhestkoye' },
+        { title: 'Зрелые', slug: 'zrelyye' },
+        { title: 'Измена', slug: 'izmena' },
+        { title: 'Кастинг', slug: 'kasting' },
+        { title: 'Красотки', slug: 'krasotki' },
+        { title: 'Крупным планом', slug: 'krupnym-planom' },
+        { title: 'Лесбиянки', slug: 'lesbiyanki' },
+        { title: 'Мамки', slug: 'mamki' },
+        { title: 'Массаж', slug: 'massazh' },
+        { title: 'Мастурбация', slug: 'masturbatsiya' },
+        { title: 'МЖМ', slug: 'mzhm' },
+        { title: 'Минет', slug: 'minet' },
+        { title: 'Молодые', slug: 'molodyye' },
+        { title: 'Мулатки', slug: 'mulatki' },
+        { title: 'На природе', slug: 'na-prirode' },
+        { title: 'На публике', slug: 'na-publike' },
+        { title: 'Негры', slug: 'negry' },
+        { title: 'Нежное', slug: 'nezhnoye' },
+        { title: 'Оргазмы', slug: 'orgazmy' },
+        { title: 'Оргии', slug: 'orgii' },
+        { title: 'От первого лица', slug: 'ot-pervogo-litsa' },
+        { title: 'Пародии', slug: 'parodii' },
+        { title: 'Пикап', slug: 'pikap' },
+        { title: 'Премиум', slug: 'premium' },
+        { title: 'Пьяные', slug: 'pyanyye' },
+        { title: 'Раком', slug: 'rakom' },
+        { title: 'Русское', slug: 'russkoye' },
+        { title: 'Рыжие', slug: 'ryzhiye' },
+        { title: 'Свингеры', slug: 'svingery' },
+        { title: 'Секретарши', slug: 'sekretarshi' },
+        { title: 'Секс игрушки', slug: 'seks-igrushki' },
+        { title: 'Сперма', slug: 'sperma' },
+        { title: 'Спящие', slug: 'spyashchiye' },
+        { title: 'Страпон', slug: 'strapon' },
+        { title: 'Студенты', slug: 'studenty' },
+        { title: 'Татуированные', slug: 'tatuirovannyy' },
+        { title: 'Толстушки', slug: 'tolstushki' },
+        { title: 'Фистинг', slug: 'fisting' },
+        { title: 'Худые', slug: 'khudyye' },
+        { title: 'Японки', slug: 'yaponki' },
+        { title: 'Brazzers', slug: 'brazzers' },
+        { title: 'Full HD', slug: 'porno-hd' }
+      ],
+      buildUrl: function (params) {
+        return dleBuildUrl('https://m.vtrahexxx.net', params, { top: 'top', popular: 'most-popular' });
+      },
+      loadList: function (params, success, error) {
+        fetchText(this.buildUrl(params), function (html) {
+          try {
+            wrapList(previewCardsList(html, 'https://m.vtrahexxx.net', '/movie/', 'vtrahe'), params, success, error);
+          } catch (e) {
+            error();
+          }
+        }, error);
+      },
+      // Ссылка на mp4 собирается из data-атрибутов плеера так же, как это делает jqry.js сайта
+      getVideoUrl: function (element, success, error) {
+        fetchText(element.video, function (html) {
+          var tag = html.match(/<div[^>]+id="player"[^>]*>/i);
+          if (!tag) { error('Плеер Vtrahe не найден'); return; }
+          var attr = function (n) {
+            var m = tag[0].match(new RegExp(n + '="([^"]*)"'));
+            return m ? m[1] : '';
+          };
+          var id = attr('data-id');
+          var n = attr('data-n');
+          var q = attr('data-q');
+          if (!id || !n || !q) { error('Данные плеера Vtrahe не найдены'); return; }
+
+          var loc = 'https://v' + n + '.cdnde.com/x' + n + '/';
+          var qualityMap = {};
+          q.split(',').forEach(function (item) {
+            var a = item.split(';');
+            if (a.length < 6) return;
+            var prefix = a[0] === '720p' ? '' : '_' + a[0];
+            if (prefix === '_2160p') prefix = '_4k';
+            qualityMap[a[0]] = loc + 'upload' + a[5] + '/' + id + '/' + id + prefix + '.mp4?time=' + a[4];
+          });
+
+          var mainUrl = qualityDefault(qualityMap);
+          if (mainUrl) success(mainUrl, qualityMap);
+          else error('Ссылка на видео Vtrahe не найдена');
+        }, function () {
+          error('Ошибка загрузки страницы');
+        });
+      }
+    },
+
+    lenporno: {
+      name: 'Lenporno',
+      baseUrl: 'https://my.lenporno.live',
+      sorts: [
+        { title: 'Новое', value: 'new' },
+        { title: 'Популярное', value: 'popular' },
+        { title: 'Лучшее', value: 'best' }
+      ],
+      categories: [
+        { title: 'Все', slug: '' },
+        { title: 'Азиатское', slug: 'aziatskoye' },
+        { title: 'Анальное', slug: 'analnoye' },
+        { title: 'БДСМ', slug: 'bdsm' },
+        { title: 'Блондинки', slug: 'blondinki' },
+        { title: 'Большие дойки', slug: 'bolshiye-dojki' },
+        { title: 'Большие попки', slug: 'bolshiye-popki' },
+        { title: 'Большие члены', slug: 'bolshiye-chleny' },
+        { title: 'Брюнетки', slug: 'bryunetki' },
+        { title: 'В ванной', slug: 'v-vannoy' },
+        { title: 'В латексе', slug: 'v-latekse' },
+        { title: 'В лосинах', slug: 'v-losinakh' },
+        { title: 'В машине', slug: 'v-mashine' },
+        { title: 'В офисе', slug: 'v-ofise' },
+        { title: 'В чулках', slug: 'v-chulkakh' },
+        { title: 'Волосатые', slug: 'volosatyye' },
+        { title: 'Групповое', slug: 'gruppovoye' },
+        { title: 'Двойное проникновение', slug: 'dvoynoye-proniknoveniye' },
+        { title: 'Домашнее', slug: 'domashneye' },
+        { title: 'Доминирование', slug: 'dominirovaniye' },
+        { title: 'Дрочка', slug: 'drochka' },
+        { title: 'Жены', slug: 'gheny' },
+        { title: 'Жесткое', slug: 'zhestkoye' },
+        { title: 'Зрелые', slug: 'zrelyye' },
+        { title: 'Измена', slug: 'izmena' },
+        { title: 'Кастинг', slug: 'kasting' },
+        { title: 'Красотки', slug: 'krasotki' },
+        { title: 'Крупным планом', slug: 'krupnym-planom' },
+        { title: 'Лесбиянки', slug: 'lesbiyanki' },
+        { title: 'Мамки', slug: 'mamki' },
+        { title: 'Массаж', slug: 'massazh' },
+        { title: 'Мастурбация', slug: 'masturbatsiya' },
+        { title: 'МЖМ', slug: 'mzhm' },
+        { title: 'Минет', slug: 'minet' },
+        { title: 'Молодые', slug: 'molodyye' },
+        { title: 'Мулатки', slug: 'mulatki' },
+        { title: 'На природе', slug: 'na-prirode' },
+        { title: 'На публике', slug: 'na-publike' },
+        { title: 'Негры', slug: 'blacked' },
+        { title: 'Нежное', slug: 'nezhnoye' },
+        { title: 'Оргазмы', slug: 'orgazmy' },
+        { title: 'Оргии', slug: 'orgii' },
+        { title: 'От первого лица', slug: 'ot-pervogo-litsa' },
+        { title: 'Пародии', slug: 'parodii' },
+        { title: 'Пикап', slug: 'pikap' },
+        { title: 'Премиум', slug: 'premium' },
+        { title: 'Пьяные', slug: 'pyanyye' },
+        { title: 'Раком', slug: 'rakom' },
+        { title: 'Русское', slug: 'russkoye' },
+        { title: 'Рыжие', slug: 'ryzhiye' },
+        { title: 'Свингеры', slug: 'svingery' },
+        { title: 'Секретарши', slug: 'sekretarshi' },
+        { title: 'Секс игрушки', slug: 'seks-igrushki' },
+        { title: 'Сперма', slug: 'sperma' },
+        { title: 'Спящие', slug: 'spyashchiye' },
+        { title: 'Страпон', slug: 'strapon' },
+        { title: 'Студенты', slug: 'studenty' },
+        { title: 'Татуированные', slug: 'tatuirovannyye' },
+        { title: 'Толстушки', slug: 'tolstushki' },
+        { title: 'Фистинг', slug: 'fisting' },
+        { title: 'Худые', slug: 'khudyye' },
+        { title: 'Японское', slug: 'yaponskoye' },
+        { title: 'Brazzers', slug: 'brazzers' },
+        { title: 'Full HD', slug: 'full-hd' }
+      ],
+      buildUrl: function (params) {
+        return dleBuildUrl('https://my.lenporno.live', params, { popular: 'most-popular', best: 'the-best' });
+      },
+      loadList: function (params, success, error) {
+        fetchText(this.buildUrl(params), function (html) {
+          try {
+            wrapList(previewCardsList(html, 'https://my.lenporno.live', '/video/', 'lenporno'), params, success, error);
+          } catch (e) {
+            error();
+          }
+        }, error);
+      },
+      // Качества лежат в Playerjs: file:"[240p] url,[360p] url,..."
+      getVideoUrl: function (element, success, error) {
+        fetchText(element.video, function (html) {
+          var f = html.match(/Playerjs\s*\([\s\S]*?file\s*:\s*"([^"]+)"/);
+          if (!f) { error('Плеер Lenporno не найден'); return; }
+          var qualityMap = {};
+          var re = /\[([^\]]+)\]\s*(https?:[^,"\s]+)/g;
+          var m;
+          while ((m = re.exec(f[1])) !== null) {
+            qualityMap[m[1]] = m[2];
+          }
+          var mainUrl = qualityDefault(qualityMap);
+          if (mainUrl) success(mainUrl, qualityMap);
+          else error('Ссылка на видео Lenporno не найдена');
+        }, function () {
+          error('Ошибка загрузки страницы');
+        });
+      }
+    },
+
+    ebasos: {
+      name: 'Ebasos',
+      baseUrl: 'https://mod.ebasos.org',
+      sorts: [
+        { title: 'Новое', value: 'latest' },
+        { title: 'Лучшее', value: 'top' }
+      ],
+      categories: [
+        { title: 'Все', slug: '' },
+        { title: 'HD', slug: 'categories/hd' },
+        { title: 'Азиатки', slug: 'categories/aziatki' },
+        { title: 'Анал', slug: 'categories/anal' },
+        { title: 'Блондинки', slug: 'categories/blondinki' },
+        { title: 'Большие сиськи', slug: 'categories/bolshie-siski' },
+        { title: 'Большие члены', slug: 'categories/chleny-bolshie' },
+        { title: 'Волосатые', slug: 'categories/volosatye' },
+        { title: 'Глубокая глотка', slug: 'categories/glubokaya-glotka' },
+        { title: 'Групповое', slug: 'categories/gruppovoe' },
+        { title: 'Девушка с девушкой', slug: 'categories/lesbos' },
+        { title: 'Зрелые', slug: 'categories/zrelye' },
+        { title: 'Инцест порно', slug: 'categories/incest-porno' },
+        { title: 'Кастинг', slug: 'categories/kasting' },
+        { title: 'Кремпай', slug: 'categories/krempay' },
+        { title: 'Любительское', slug: 'categories/lyubitelskoe' },
+        { title: 'Межрасовое', slug: 'categories/mejrasovoe' },
+        { title: 'Минет', slug: 'categories/minet' },
+        { title: 'Молодые', slug: 'categories/molodenkie' },
+        { title: 'Ретро порно', slug: 'categories/istoricheskoe' },
+        { title: 'Русское порно', slug: 'categories/ruporno' },
+        { title: 'Толстые', slug: 'categories/tolstye' }
+      ],
+      buildUrl: function (params) {
+        return kvsBuildUrl('https://mod.ebasos.org', params, { top: 'top-rated' });
+      },
+      loadList: function (params, success, error) {
+        fetchText(this.buildUrl(params), function (html) {
+          try {
+            wrapList(kvsItemsList(html, 'https://mod.ebasos.org', '/videos/', 'ebasos'), params, success, error);
+          } catch (e) {
+            error();
+          }
+        }, error);
+      },
+      // Страница видео содержит iframe с embed на pornuxaxa.com, а в нём KVS-плеер с flashvars
+      getVideoUrl: function (element, success, error) {
+        var finish = function (html, base) {
+          var qualityMap = kvsQualities(html, base);
+          var mainUrl = qualityDefault(qualityMap);
+          if (mainUrl) success(mainUrl, qualityMap);
+          else error('Ссылка на видео Ebasos не найдена');
+        };
+        fetchText(element.video, function (html) {
+          var fr = html.match(/<iframe[^>]+src="([^"]*\/embed\/[^"]*)"/i);
+          if (!fr) { finish(html, 'https://mod.ebasos.org'); return; }
+          var embed = absUrl(fr[1], 'https://mod.ebasos.org');
+          fetchText(embed, function (ehtml) {
+            finish(ehtml, embed);
+          }, function () {
+            error('Ошибка загрузки плеера');
+          }, { 'Referer': 'https://mod.ebasos.org/' });
+        }, function () {
+          error('Ошибка загрузки страницы');
+        });
+      }
+    },
+
+    xxxperevod: {
+      name: 'XXXPerevod',
+      baseUrl: 'https://xxxperevod.icu',
+      sorts: [
+        { title: 'Новое', value: 'latest' },
+        { title: 'Популярное', value: 'popular' },
+        { title: 'Лучшее', value: 'top' }
+      ],
+      categories: [
+        { title: 'Все', slug: '' },
+        { title: 'Домашнее', slug: 'categories/homemade' },
+        { title: 'Мастурбация', slug: 'categories/masturbation' },
+        { title: 'Минет', slug: 'categories/blowjob' },
+        { title: 'Межрасовое', slug: 'categories/interracial' },
+        { title: 'Лесбиянки', slug: 'categories/lesbian' },
+        { title: 'Азиатки', slug: 'categories/asian' },
+        { title: 'Большие члены', slug: 'categories/big-dicks' },
+        { title: 'Маленькая грудь', slug: 'categories/small-tits' },
+        { title: 'Большие сиськи', slug: 'categories/big-tits' },
+        { title: 'HD', slug: 'categories/hd' }
+      ],
+      buildUrl: function (params) {
+        return kvsBuildUrl('https://xxxperevod.icu', params, { popular: 'most-popular', top: 'top-rated', latest: 'latest-updates' });
+      },
+      loadList: function (params, success, error) {
+        fetchText(this.buildUrl(params), function (html) {
+          try {
+            wrapList(kvsItemsList(html, 'https://xxxperevod.icu', '/video/', 'xxxperevod'), params, success, error);
+          } catch (e) {
+            error();
+          }
+        }, error);
+      },
+      getVideoUrl: function (element, success, error) {
+        fetchText(element.video, function (html) {
+          var qualityMap = kvsQualities(html, 'https://xxxperevod.icu');
+          var mainUrl = qualityDefault(qualityMap);
+          if (mainUrl) success(mainUrl, qualityMap);
+          else error('Ссылка на видео XXXPerevod не найдена');
+        }, function () {
+          error('Ошибка загрузки страницы');
+        });
+      }
     }
   };
 
@@ -3074,6 +3806,165 @@
         success(json);
       }, error);
     };
+  });
+
+  // ===== Полные списки категорий =====
+  // В источниках зашито лишь по 5-17 категорий. Здесь подгружаем полный список со страницы категорий сайта.
+  // Формат ссылок определяется автоматически: ищем на странице ссылки на уже известные категории,
+  // берём их префикс и забираем все ссылки такого же вида. Результат кэшируется на 7 дней.
+  // Если что-то не вышло - остаётся зашитый список.
+  var CATS_TTL = 7 * 24 * 3600 * 1000;
+  var CATS_BAD = /^(login|signin|signup|register|contact|contacts|dmca|2257|terms|privacy|tags|tag|categories|category|cats|pornstars|pornstar|models|channels|channel|videos|video|search|new|newest|popular|top|best|latest|live|premium|about|help|blog|sitemap|support|faq|upload|community|favorites|history|gay|trans|shemale|hd|vr|photos|gifs|playlists|users|user|members|studios|home|index|cams|games|dating|ru|en|de|fr|es|it|pt|nl|pl|jp)$/i;
+
+  var CatsConfig = {
+    eporner: { pages: ['https://www.eporner.com/cats/'] },
+    xvideos: { pages: ['https://www.xvideos.com/', 'https://www.xvideos.com/tags'] },
+    xhamster: { pages: ['https://xhamster.com/categories'] },
+    xhamster_gay: { pages: ['https://xhamster.com/gay/categories'] },
+    xhamster_trans: { pages: ['https://xhamster.com/shemale/categories'] },
+    redtube: { pages: ['https://www.redtube.com/categories'] },
+    youporn: { pages: ['https://www.youporn.com/categories/'] },
+    xgroovy: { pages: ['https://xgroovy.com/categories/'] },
+    porntrex: { pages: ['https://www.porntrex.com/categories/'] },
+    xxxi: { pages: ['https://xxxi.porn/categories/'] },
+    porno365: { pages: ['http://7porno365.fun/categories/', 'http://7porno365.fun/'] },
+    rusuchka: { pages: ['https://rusuchka.com/kategorii/', 'https://rusuchka.com/'] },
+    porno666: { pages: ['https://porno666.link/categories/'] },
+    tnaflix: { pages: ['https://www.tnaflix.com/categories', 'https://www.tnaflix.com/'] },
+    pornone: { pages: ['https://pornone.com/categories/', 'https://pornone.com/'] },
+    rule34video: { pages: ['https://rule34video.com/categories/'] },
+    rule34gen: { pages: ['https://rule34gen.com/categories/'] },
+    wowxxx: { pages: ['https://www.wowxxx.to/categories/'] },
+    rusoska: { pages: ['https://m.rusoska.live/categories/'] },
+    ebasos: { pages: ['https://mod.ebasos.org/categories/'] },
+    xxxperevod: { pages: ['https://xxxperevod.icu/categories/'] },
+    spankbang: { pages: ['https://spankbang.party/categories', 'https://spankbang.party/'] },
+    youjizz: {
+      pages: ['https://www.youjizz.com/categories.html', 'https://www.youjizz.com/categories/', 'https://www.youjizz.com/'],
+      seg: function (s) { return s.replace(/-1\.html$/, ''); }
+    }
+  };
+
+  function catPath(href) {
+    if (!href) return '';
+    href = String(href).replace(/[#?].*$/, '').replace(/^(https?:)?\/\/[^\/]+/i, '');
+    return href.charAt(0) === '/' ? href : '';
+  }
+
+  function parseCategories(html, src, cfg) {
+    var doc = new DOMParser().parseFromString(html, 'text/html');
+    var anchors = doc.querySelectorAll('a[href]');
+    var norm = cfg.seg || function (s) { return s; };
+    var known = (src.categories || []).filter(function (c) { return c.slug; }).map(function (c) {
+      var clean = c.slug.replace(/\/+$/, '');
+      var i = clean.lastIndexOf('/');
+      return { last: clean.slice(i + 1), pre: clean.slice(0, i + 1), trail: /\/$/.test(c.slug) ? '/' : '' };
+    });
+
+    var items = [];
+    for (var i = 0; i < anchors.length; i++) {
+      var p = catPath(anchors[i].getAttribute('href'));
+      if (!p) continue;
+      var segs = p.replace(/\/+$/, '').split('/');
+      var last = norm(segs[segs.length - 1] || '');
+      if (!last) continue;
+      var aPre = segs.slice(0, segs.length - 1).join('/') + '/';
+      items.push({ a: anchors[i], last: last, aPre: aPre });
+    }
+
+    // калибровка: какой префикс у ссылок на уже известные категории
+    var votes = {};
+    items.forEach(function (it) {
+      for (var k = 0; k < known.length; k++) {
+        if (known[k].last.toLowerCase() === it.last.toLowerCase()) {
+          var key = it.aPre + '|' + known[k].pre + '|' + known[k].trail;
+          votes[key] = (votes[key] || 0) + 1;
+          break;
+        }
+      }
+    });
+    var bestKey = '', bestN = 0;
+    Object.keys(votes).forEach(function (k) { if (votes[k] > bestN) { bestN = votes[k]; bestKey = k; } });
+    if (!bestKey || bestN < 2) return [];
+    var parts = bestKey.split('|');
+    var aPre = parts[0], slugPre = parts[1], trail = parts[2];
+    if (aPre === '/' && bestN < 3) return [];
+
+    var out = [], seen = {};
+    items.forEach(function (it) {
+      if (it.aPre !== aPre) return;
+      if (aPre === '/' && CATS_BAD.test(it.last)) return;
+      if (!/^[a-z0-9][a-z0-9_\-+.%]*$/i.test(it.last)) return;
+      var slug = slugPre + it.last + trail;
+      if (seen[slug]) return;
+      var a = it.a;
+      var nameEl = a.querySelector('[itemprop="name"], .name, .title, .t, h2, h3, span');
+      var raw = (a.getAttribute('title') || (nameEl && nameEl.textContent) || a.textContent || '');
+      var title = String(raw).split('\n').map(function (x) { return x.replace(/[\s ]+/g, ' ').trim(); })
+        .filter(Boolean)[0] || '';
+      var img = a.querySelector('img');
+      if (!title && img) title = (img.getAttribute('alt') || '').trim();
+      title = title.replace(/\s+[\d.,]+\s*[KkMm]?\+?\s*(videos?|видео|клипов)?$/i, '').trim();
+      if (!title || title.length > 40) return;
+      if (title === title.toLowerCase()) title = title.replace(/(^|[\s\-])([a-zа-яё])/g, function (m, a, b) { return a + b.toUpperCase(); });
+      seen[slug] = true;
+      out.push({ title: title, slug: slug });
+    });
+    return out;
+  }
+
+  function applyCategories(src, list) {
+    var all = (src.categories || []).filter(function (c) { return !c.slug; });
+    if (!all.length) all = [{ title: 'Все', slug: '' }];
+    list.sort(function (a, b) { return a.title.toLowerCase() < b.title.toLowerCase() ? -1 : (a.title.toLowerCase() > b.title.toLowerCase() ? 1 : 0); });
+    src.categories = all.concat(list.slice(0, 300));
+  }
+
+  function loadCategories(key) {
+    var src = Sources[key], cfg = CatsConfig[key];
+    if (!src || !cfg || src._catsBusy) return;
+    var cacheKey = 'pisi_cats_' + key;
+    var cached = Lampa.Storage.get(cacheKey, null);
+    if (cached && cached.list && cached.list.length && !src._catsFromCache) {
+      applyCategories(src, cached.list.slice());
+      src._catsFromCache = true;
+    }
+    if (cached && cached.t && Date.now() - cached.t < CATS_TTL && cached.list && cached.list.length) return;
+
+    src._catsBusy = true;
+    var baseCount = (src.categories || []).length;
+    var pages = cfg.pages.slice();
+    var next = function () {
+      if (!pages.length) { src._catsBusy = false; return; }
+      var url = pages.shift();
+      fetchText(url, function (html) {
+        // не вытесняем из журнала HTML списков (нужен для превью)
+        for (var h = htmlLog.length - 1; h >= 0; h--) if (htmlLog[h].url === url) htmlLog.splice(h, 1);
+        var list = [];
+        try { list = parseCategories(html, src, cfg); } catch (e) { }
+        if (list.length > 5 && list.length + 1 > baseCount) {
+          applyCategories(src, list);
+          try { Lampa.Storage.set(cacheKey, { t: Date.now(), list: list.slice(0, 300) }); } catch (e) { }
+          src._catsBusy = false;
+        } else next();
+      }, function () { next(); });
+    };
+    next();
+  }
+
+  Object.keys(CatsConfig).forEach(function (key) {
+    var src = Sources[key];
+    if (!src || typeof src.loadList !== 'function' || src._catsWrapped) return;
+    src._catsWrapped = true;
+    var orig = src.loadList;
+    src.loadList = function (params, success, error) {
+      try { loadCategories(key); } catch (e) { }
+      return orig.call(this, params, success, error);
+    };
+    try {
+      var c = Lampa.Storage.get('pisi_cats_' + key, null);
+      if (c && c.list && c.list.length) { applyCategories(src, c.list.slice()); src._catsFromCache = true; }
+    } catch (e) { }
   });
 
   var DefaultSourceIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="3"/><polygon points="10 8.5 16 12 10 15.5 10 8.5" fill="currentColor" stroke="none"/></svg>';
