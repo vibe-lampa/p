@@ -425,6 +425,17 @@
         if (q.indexOf(preferably) === 0) url = qualitys[q];
       }
       if (!url) {
+        // нет точного совпадения: берём лучшее качество не выше выбранного, иначе ближайшее выше
+        var want = parseInt(preferably, 10), best = null, bestN = -1, low = null, lowN = 1e9;
+        for (var q2 in qualitys) {
+          var n = parseInt(q2, 10);
+          if (isNaN(n)) continue;
+          if (n <= want && n > bestN) { bestN = n; best = qualitys[q2]; }
+          if (n > want && n < lowN) { lowN = n; low = qualitys[q2]; }
+        }
+        url = best || low;
+      }
+      if (!url) {
         var keys = Lampa.Arrays.getKeys(qualitys);
         if (keys.length) url = qualitys[keys[0]];
       }
@@ -1288,27 +1299,25 @@
           return list;
         };
 
-        var attempt = function (u, retry) {
-          var fail = function (why) {
-            if (retry) {
-              // xhamster.com может редиректить на ru.xhamster.com (редирект на другой домен ломает XHR) — пробуем напрямую
-              attempt(retry, null);
-            } else {
-              error();
-            }
-          };
-          fetchText(u, function (html) {
+        // Cloudflare иногда отвечает 103 Early Hints / редиректом на ru-домен, и нативный запрос падает.
+        // Пробуем несколько вариантов адреса: ru-домен (без редиректа) первым, затем основной, каждый и с cache-bust
+        var withBust = function (u) { return u + (u.indexOf('?') === -1 ? '?' : '&') + '_=' + Date.now(); };
+        var ru = url.indexOf('://xhamster.com') !== -1 ? url.replace('://xhamster.com', '://ru.xhamster.com') : url;
+        var cands = [];
+        [ru, url, withBust(ru), withBust(url)].forEach(function (u) { if (cands.indexOf(u) === -1) cands.push(u); });
+        var tryList = function (i) {
+          if (i >= cands.length) { error(); return; }
+          fetchText(cands[i], function (html) {
             var list = [];
             try { list = parseList(html); } catch (e) { }
             if (list.length) {
               success({ results: Utils.fixList(list), collection: true, total_pages: 100 });
             } else {
-              fail('empty/blocked page, len=' + (html ? html.length : 0));
+              tryList(i + 1);
             }
-          }, function (e) { fail('http ' + (e && e.status)); });
+          }, function () { tryList(i + 1); });
         };
-        var alt = url.indexOf('://xhamster.com') !== -1 ? url.replace('://xhamster.com', '://ru.xhamster.com') : null;
-        attempt(url, alt);
+        tryList(0);
       },
       getVideoUrl: function (element, success, error) {
         var pageUrl = element.video || '';
@@ -1335,10 +1344,29 @@
           fetchText(cands[i], function (html) {
             var st = xhGetStreams(html);
             if (!st.hls.length) { tryNext(i + 1); return; }
-            var map = {};
-            for (var q in st.mp4) map[q] = st.mp4[q];
-            map['Auto (HLS)'] = st.hls[0];
-            success(st.hls[0], map);
+            var locked = function (u) { return /referer=force|\/data=\d/.test(u); };
+            // mp4 с referer=force и привязкой к IP отдают 403: ни встроенный, ни внешний плеер Referer не шлёт -> играем HLS
+            var main = null;
+            st.hls.forEach(function (u) { if (!main && !locked(u) && u.indexOf('.av1.') === -1) main = u; });
+            if (!main) st.hls.forEach(function (u) { if (!main && !locked(u)) main = u; });
+            main = main || st.hls[0];
+            var map = { 'Auto (HLS)': main };
+            for (var q in st.mp4) { if (!locked(st.mp4[q])) map[q] = st.mp4[q]; }
+            // варианты качества из мастер-плейлиста (если не получится - остаётся Auto)
+            fetchText(main, function (txt) {
+              var base = main.replace(/[^\/]*$/, '');
+              var lines = String(txt || '').split(/\r?\n/), vars = [];
+              for (var k = 0; k < lines.length; k++) {
+                if (lines[k].indexOf('#EXT-X-STREAM-INF') !== 0) continue;
+                var rs = /RESOLUTION=(\d+)x(\d+)/.exec(lines[k]);
+                var uri = (lines[k + 1] || '').trim();
+                if (!rs || !uri || uri.charAt(0) === '#') continue;
+                vars.push({ h: Math.min(parseInt(rs[1], 10), parseInt(rs[2], 10)), url: /^https?:\/\//i.test(uri) ? uri : base + uri });
+              }
+              vars.sort(function (x, y) { return y.h - x.h; });
+              vars.forEach(function (v) { map[v.h + 'p HLS'] = v.url; });
+              success(main, map);
+            }, function () { success(main, map); });
           }, function (err) {
             lastErr = err;
             tryNext(i + 1);
@@ -2156,6 +2184,103 @@
         }, function () {
           error('Ошибка получения стрима BongaCams');
         }, { 'Accept': '*/*' });
+      }
+    },
+
+    upornia: {
+      name: 'Upornia',
+      baseUrl: 'https://upornia.com',
+      perPage: 60,
+      sorts: [
+        { title: 'Новое', value: 'latest-updates' },
+        { title: 'Популярное', value: 'most-popular' },
+        { title: 'По рейтингу', value: 'top-rated' },
+        { title: 'Больше просмотров', value: 'most-viewed' },
+        { title: 'Длинные', value: 'longest' }
+      ],
+      categories: [
+        { title: 'Все', slug: '' },
+        { title: 'HD', slug: 'hd' },
+        { title: 'Big Tits', slug: 'big-tits' },
+        { title: 'Brunette', slug: 'brunette' },
+        { title: 'MILF', slug: 'milf' },
+        { title: 'Big Cock', slug: 'big-dick' },
+        { title: 'Blonde', slug: 'blonde' },
+        { title: 'Big Ass', slug: 'big-butt' },
+        { title: 'Anal', slug: 'anal' },
+        { title: 'POV', slug: 'pov' },
+        { title: 'Double Penetration', slug: 'double-penetration' }
+      ],
+      // videofile.php отдаёт путь в base64, где часть латинских букв подменена кириллическими
+      decodePath: function (v) {
+        var map = { '\u0410': 'A', '\u0412': 'B', '\u0421': 'C', '\u0415': 'E', '\u041c': 'M', '\u041d': 'H', '\u041a': 'K', '\u041e': 'O', '\u0420': 'P', '\u0422': 'T', '\u0425': 'X',
+          '\u0430': 'a', '\u0441': 'c', '\u0435': 'e', '\u043e': 'o', '\u0440': 'p', '\u0445': 'x', '\u0443': 'y' };
+        var s = String(v || '').replace(/[\u0400-\u04FF]/g, function (ch) { return map[ch] || ch; });
+        s = s.replace(/~/g, '=').replace(/-/g, '+').replace(/_/g, '/');
+        while (s.length % 4) s += '=';
+        try { return atob(s); } catch (e) { return ''; }
+      },
+      loadList: function (params, success, error) {
+        var self = this;
+        var page = params.page || 1;
+        var sort = params.sort || 'latest-updates';
+        var url;
+        if (params.search) {
+          url = this.baseUrl + '/api/videos2.php?params=86400/str/relevance/' + this.perPage + '/search..' + page + '.all..&s=' + encodeURIComponent(params.search);
+        } else {
+          url = this.baseUrl + '/api/json/videos2/14400/str/' + sort + '/' + this.perPage + '/' +
+            (params.cat ? 'categories' : '') + '.' + (params.cat || '') + '.' + page + '.all...json';
+        }
+        fetchJson(url, function (json) {
+          var videos = json && json.videos;
+          if (!videos || !videos.length) { error(); return; }
+          var list = [];
+          videos.forEach(function (v) {
+            if (!v || !v.video_id || v.is_private === '1') return;
+            list.push({
+              name: v.title || 'Видео',
+              picture: v.scr || '',
+              video: self.baseUrl + '/videos/' + v.video_id + '/' + (v.dir || '') + '/',
+              video_id: v.video_id,
+              time: v.duration || '',
+              needParse: true,
+              source: 'upornia',
+              bookmark: {}
+            });
+          });
+          if (!list.length) { error(); return; }
+          success({
+            results: Utils.fixList(list),
+            collection: true,
+            total_pages: Math.min(parseInt(json.pages, 10) || 100, 100)
+          });
+        }, error, { 'Accept': 'application/json, text/plain, */*' });
+      },
+      getVideoUrl: function (element, success, error) {
+        var self = this;
+        var id = element.video_id || ((String(element.video || '').match(/\/videos\/(\d+)/) || [])[1]);
+        if (!id) { error('Нет video_id'); return; }
+        fetchJson(this.baseUrl + '/api/videofile.php?video_id=' + id + '&lifetime=8640000', function (arr) {
+          if (!arr || !arr.length) { error('Видео недоступно'); return; }
+          var hls = {}, mp4 = {}, first = '';
+          arr.forEach(function (it, i) {
+            var path = self.decodePath(it && it.video_url);
+            if (path.indexOf('/get_file/') !== 0) return;
+            var url = self.baseUrl + path;
+            var res = /(\d+)x(\d+)/.exec(String(it.resolution || it.format_title || ''));
+            var label = res ? Math.min(res[1], res[2]) + 'p' : (arr.length > 1 ? 'Q' + (i + 1) : 'HD');
+            hls[label + ' HLS'] = url + '&f=video.m3u8';
+            mp4[label + ' MP4'] = url;
+            if (!first) first = label;
+          });
+          if (!first) { error('Не удалось разобрать ссылку'); return; }
+          var q = {};
+          Object.keys(hls).forEach(function (k) { q[k] = hls[k]; });
+          Object.keys(mp4).forEach(function (k) { q[k] = mp4[k]; });
+          success(q[first + ' HLS'], q);
+        }, function () {
+          error('Ошибка получения видео Upornia');
+        }, { 'Accept': 'application/json, text/plain, */*' });
       }
     },
 
