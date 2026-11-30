@@ -2573,14 +2573,99 @@
         { title: 'Новые', value: 'created_at' },
         { title: 'Обновлённые', value: 'updated_at' }
       ],
-      // у API нет «списка без запроса»: платформа ищется по названию (она есть в заголовке каждой записи)
-      categories: [
+      // платформа и категория - независимые фильтры, их можно сочетать (например «Anal» + BongaCams)
+      platforms: [
         { title: 'Все', slug: '' },
         { title: 'BongaCams', slug: 'bongacams' },
         { title: 'Chaturbate', slug: 'chaturbate' },
         { title: 'Stripchat', slug: 'stripchat' },
         { title: 'Cam4', slug: 'cam4' },
         { title: 'CamSoda', slug: 'camsoda' }
+      ],
+      categories: [
+        { title: 'Все', slug: '' },
+        { title: 'Amateur', slug: 'amateur' },
+        { title: 'Anal', slug: 'anal' },
+        { title: 'Analtoys', slug: 'analtoys' },
+        { title: 'Ass', slug: 'ass' },
+        { title: 'Ass to mouth', slug: 'asstomouth' },
+        { title: 'At work', slug: 'atwork' },
+        { title: 'BDSM', slug: 'bdsm' },
+        { title: 'Big ass', slug: 'bigass' },
+        { title: 'Big boobs', slug: 'bigboobs' },
+        { title: 'Big tits', slug: 'bigtits' },
+        { title: 'Blowjob', slug: 'blowjob' },
+        { title: 'Boobs', slug: 'boobs' },
+        { title: 'C2C', slug: 'c2c' },
+        { title: 'Car', slug: 'car' },
+        { title: 'Corrida', slug: 'corrida' },
+        { title: 'Cosplay', slug: 'cosplay' },
+        { title: 'Couple', slug: 'couple' },
+        { title: 'Coño', slug: 'coño' },
+        { title: 'Culo', slug: 'culo' },
+        { title: 'Cum', slug: 'cum' },
+        { title: 'Cumshow', slug: 'cumshow' },
+        { title: 'Cute', slug: 'cute' },
+        { title: 'Deep throat', slug: 'deepthroat' },
+        { title: 'Dildo', slug: 'dildo' },
+        { title: 'Dirty', slug: 'dirty' },
+        { title: 'Domi', slug: 'domi' },
+        { title: 'Exhib', slug: 'exhib' },
+        { title: 'Exib', slug: 'exib' },
+        { title: 'Feet', slug: 'feet' },
+        { title: 'Femdom', slug: 'femdom' },
+        { title: 'Fica', slug: 'fica' },
+        { title: 'Figa', slug: 'figa' },
+        { title: 'Fist', slug: 'fist' },
+        { title: 'Fisting', slug: 'fisting' },
+        { title: 'French', slug: 'french' },
+        { title: 'Fuck', slug: 'fuck' },
+        { title: 'Fuckmachine', slug: 'fuckmachine' },
+        { title: 'Gamer', slug: 'gamer' },
+        { title: 'Guapa', slug: 'guapa' },
+        { title: 'Hairy', slug: 'hairy' },
+        { title: 'Italiana', slug: 'italiana' },
+        { title: 'Latina', slug: 'latina' },
+        { title: 'Lesbian', slug: 'lesbian' },
+        { title: 'Live touch', slug: 'livetouch' },
+        { title: 'Lovense', slug: 'lovense' },
+        { title: 'Lush', slug: 'lush' },
+        { title: 'Lushon', slug: 'lushon' },
+        { title: 'Masturbation', slug: 'masturbation' },
+        { title: 'Milf', slug: 'milf' },
+        { title: 'Milk', slug: 'milk' },
+        { title: 'Naked', slug: 'naked' },
+        { title: 'Natural', slug: 'natural' },
+        { title: 'Orgasm', slug: 'orgasm' },
+        { title: 'Orgy', slug: 'orgy' },
+        { title: 'Outdoor', slug: 'outdoor' },
+        { title: 'Outside', slug: 'outside' },
+        { title: 'Pee', slug: 'pee' },
+        { title: 'Piedi', slug: 'piedi' },
+        { title: 'Pompino', slug: 'pompino' },
+        { title: 'Pornstar', slug: 'pornstar' },
+        { title: 'Public', slug: 'public' },
+        { title: 'Pussy', slug: 'pussy' },
+        { title: 'PVT', slug: 'pvt' },
+        { title: 'Roll the dice', slug: 'rollthedice' },
+        { title: 'Schoolgirl', slug: 'schoolgirl' },
+        { title: 'Sexy', slug: 'sexy' },
+        { title: 'Shy', slug: 'shy' },
+        { title: 'Skype', slug: 'skype' },
+        { title: 'Small tits', slug: 'smalltits' },
+        { title: 'Smoke', slug: 'smoke' },
+        { title: 'Spanking', slug: 'frencspanking' },
+        { title: 'Squirt', slug: 'squirt' },
+        { title: 'Strapon', slug: 'strapon' },
+        { title: 'Striptease', slug: 'striptease' },
+        { title: 'Suck', slug: 'suck' },
+        { title: 'Swinging', slug: 'swinging' },
+        { title: 'Taboo', slug: 'taboo' },
+        { title: 'Teen', slug: 'teen' },
+        { title: 'Tette', slug: 'tette' },
+        { title: 'Threesome', slug: 'threesome' },
+        { title: 'Tits', slug: 'tits' },
+        { title: 'Young', slug: 'young' }
       ],
       cursors: {},
       cleanTitle: function (t) {
@@ -2591,59 +2676,93 @@
         var page = params.page || 1;
         var q = String(params.search || '').trim();
         var cat = params.cat || '';
+        var plat = params.plat || '';
         var sort = params.sort || 'created_at';
-        var key = (q || cat || 'cam') + '|' + cat + '|' + sort;
+        var key = [q, cat, plat, sort].join('|') || 'all';
         if (page === 1) self.cursors[key] = {};
         var cursor = '';
         if (page > 1) {
           cursor = (self.cursors[key] || {})[page - 1] || '';
           if (!cursor) { error(); return; }
         }
-        // без поискового запроса и с выбранной платформой - родной эндпоинт сайта /v1/tag/<slug> (как у их бесконечной ленты)
-        var useTag = !q && !!cat;
-        var limit = useTag ? 24 : self.perPage;
-        var url;
-        if (useTag) {
-          url = self.baseUrl + '/v1/tag/' + encodeURIComponent(cat) + '?limit=' + limit + '&cursor=' + encodeURIComponent(cursor);
-        } else {
-          url = self.baseUrl + '/v1/enhanced-search?q=' + encodeURIComponent(q || cat || 'cam') +
-            '&limit=' + limit + '&sort=' + encodeURIComponent(sort);
-          if (q && cat) url += '&tags=' + encodeURIComponent(cat);
-          if (cursor) url += '&cursor=' + encodeURIComponent(cursor);
+
+        function mapVideo(v) {
+          var ip = v.image_poster || {};
+          return {
+            name: self.cleanTitle(v.title) || v.model || 'Видео',
+            picture: ip.link_medium || ip.link_thumb || ip.link_direct || '',
+            video: self.baseUrl + '/' + v.video_id + '/' + (v.slug || ''),
+            time: v.duration_seconds ? formatDuration(v.duration_seconds) : '',
+            needParse: true,
+            source: 'onscreens',
+            bookmark: {}
+          };
+        }
+        function makeCursor(last) {
+          try { return window.btoa(last.created_at + '|' + last.video_id); } catch (e) { return ''; }
+        }
+        // платформа есть в конце заголовка записи: «... 11/30/2026, 20:40:34 - bongacams»
+        function matchPlat(v) {
+          return String(v.title || '').toLowerCase().slice(-40).indexOf(plat) !== -1;
+        }
+        function finish(list, next) {
+          if (!list.length) { error(); return; }
+          (self.cursors[key] = self.cursors[key] || {})[page] = next;
+          // Lampa читает total_pages только из первого ответа, поэтому ставим запас; конец ленты - когда курсора нет
+          success({ results: Utils.fixList(list), collection: true, total_pages: next ? 1000 : page });
         }
 
-        fetchJson(url, function (json) {
-          var vids = json && json.success && json.videos;
-          if (!vids || !vids.length) { error(); return; }
-          var list = [];
-          vids.forEach(function (v) {
-            if (!v || !v.video_id || v.published === false) return;
-            var ip = v.image_poster || {};
-            list.push({
-              name: self.cleanTitle(v.title) || v.model || 'Видео',
-              picture: ip.link_medium || ip.link_thumb || ip.link_direct || '',
-              video: self.baseUrl + '/' + v.video_id + '/' + (v.slug || ''),
-              time: v.duration_seconds ? formatDuration(v.duration_seconds) : '',
-              needParse: true,
-              source: 'onscreens',
-              bookmark: {}
+        // 1) поиск по тексту: enhanced-search (+ платформа как тег)
+        if (q) {
+          var surl = self.baseUrl + '/v1/enhanced-search?q=' + encodeURIComponent(q) +
+            '&limit=' + self.perPage + '&sort=' + encodeURIComponent(sort);
+          if (plat) surl += '&tags=' + encodeURIComponent(plat);
+          if (cursor) surl += '&cursor=' + encodeURIComponent(cursor);
+          fetchJson(surl, function (json) {
+            var vids = json && json.success && json.videos;
+            if (!vids || !vids.length) { error(); return; }
+            var list = [];
+            vids.forEach(function (v) {
+              if (!v || !v.video_id || v.published === false) return;
+              list.push(mapVideo(v));
             });
-          });
-          if (!list.length) { error(); return; }
-          // API курсор не отдаёт: сайт сам считает его на клиенте как base64("created_at|video_id") последнего видео
-          var next = json.cursor || json.next_cursor || '';
-          var last = vids[vids.length - 1];
-          if (!next && last && last.created_at && last.video_id) {
-            try { next = window.btoa(last.created_at + '|' + last.video_id); } catch (e) { next = ''; }
-          }
-          (self.cursors[key] = self.cursors[key] || {})[page] = next;
-          success({
-            results: Utils.fixList(list),
-            collection: true,
-            // Lampa читает total_pages только из первого ответа, поэтому ставим запас; конец ленты - когда курсора нет
-            total_pages: next ? 1000 : page
-          });
-        }, error, { 'Accept': 'application/json' });
+            var last = vids[vids.length - 1];
+            finish(list, json.cursor || json.next_cursor || (last && last.created_at && last.video_id ? makeCursor(last) : ''));
+          }, error, { 'Accept': 'application/json' });
+          return;
+        }
+
+        // 2) без текста: лента тега /v1/tag/<slug>. Категория главнее; если выбрана и платформа - берём ленту
+        //    категории и оставляем записи этой платформы (дозагружаем следующие порции, пока не наберётся страница)
+        var tag = cat || plat;
+        var filterPlat = cat && plat;
+        var want = filterPlat ? self.perPage : 24;
+        var collected = [];
+        var guard = 0;
+
+        function pull(cur) {
+          var u = tag
+            ? self.baseUrl + '/v1/tag/' + encodeURIComponent(tag) + '?limit=24&cursor=' + encodeURIComponent(cur)
+            : self.baseUrl + '/v1/enhanced-search?q=cam&limit=' + self.perPage + '&sort=' + encodeURIComponent(sort) +
+              (cur ? '&cursor=' + encodeURIComponent(cur) : '');
+          fetchJson(u, function (json) {
+            var vids = json && json.success && json.videos;
+            if (!vids || !vids.length) { finish(collected, ''); return; }
+            vids.forEach(function (v) {
+              if (!v || !v.video_id || v.published === false) return;
+              if (filterPlat && !matchPlat(v)) return;
+              collected.push(mapVideo(v));
+            });
+            var last = vids[vids.length - 1];
+            var next = json.cursor || json.next_cursor || (last && last.created_at && last.video_id ? makeCursor(last) : '');
+            guard++;
+            if (next && collected.length < want && filterPlat && guard < 8) { pull(next); return; }
+            finish(collected, next);
+          }, function () {
+            if (collected.length) finish(collected, ''); else error();
+          }, { 'Accept': 'application/json' });
+        }
+        pull(cursor);
       },
 
       // ---- VOE: расшифровка JSON с источниками ----
@@ -4780,8 +4899,37 @@
                 sourceKey: sourceKey,
                 sort: s.value,
                 cat: currentParams.cat || '',
+                plat: currentParams.plat || '',
                 search: currentParams.search || '',
                 title: src.name + ' - ' + s.title
+              }
+            };
+          })
+        });
+      }
+
+      // «Платформа» и «Категории» - независимые фильтры, выбор одного сохраняется при смене другого
+      var catTitle = function (catSlug, platSlug) {
+        var parts = [];
+        (src.categories || []).forEach(function (c) { if (catSlug && c.slug === catSlug) parts.push(c.title); });
+        (src.platforms || []).forEach(function (c) { if (platSlug && c.slug === platSlug) parts.push(c.title); });
+        return src.name + (parts.length ? ' - ' + parts.join(' + ') : '');
+      };
+
+      if (src.platforms && src.platforms.length) {
+        menu.push({
+          title: 'Платформа',
+          submenu: src.platforms.map(function (c) {
+            return {
+              title: c.title,
+              selected: (currentParams.plat || '') === c.slug,
+              params: {
+                sourceKey: sourceKey,
+                cat: currentParams.cat || '',
+                plat: c.slug,
+                sort: currentParams.sort || '',
+                search: '',
+                title: catTitle(currentParams.cat, c.slug)
               }
             };
           })
@@ -4798,9 +4946,10 @@
               params: {
                 sourceKey: sourceKey,
                 cat: c.slug,
+                plat: currentParams.plat || '',
                 sort: currentParams.sort || '',
                 search: '',
-                title: src.name + (c.slug ? ' - ' + c.title : '')
+                title: src.platforms ? catTitle(c.slug, currentParams.plat) : src.name + (c.slug ? ' - ' + c.title : '')
               }
             };
           })
@@ -5058,6 +5207,7 @@
                   url: searchItem.sourceKey,
                   sourceKey: searchItem.sourceKey,
                   search: value,
+                  plat: object.plat || '',
                   title: Sources[searchItem.sourceKey].name + ' - ' + value,
                   component: 'pisi_view_' + Defined.use_api,
                   page: 1
@@ -5089,6 +5239,7 @@
                   url: p.sourceKey,
                   sourceKey: p.sourceKey,
                   cat: p.cat,
+                  plat: p.plat,
                   sort: p.sort,
                   search: p.search,
                   component: 'pisi_view_' + Defined.use_api,
