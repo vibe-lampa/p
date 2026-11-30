@@ -2640,7 +2640,8 @@
           success({
             results: Utils.fixList(list),
             collection: true,
-            total_pages: next ? page + 1 : page
+            // Lampa читает total_pages только из первого ответа, поэтому ставим запас; конец ленты - когда курсора нет
+            total_pages: next ? 1000 : page
           });
         }, error, { 'Accept': 'application/json' });
       },
