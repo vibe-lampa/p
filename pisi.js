@@ -2564,6 +2564,141 @@
       }
     },
 
+    // Записи вебкам-шоу. Поиск - JSON API сайта, плеер - VOE-эмбед (HLS/MP4), ссылка зашифрована в <script type="application/json">
+    onscreens: {
+      name: 'OnScreens (записи)',
+      baseUrl: 'https://www.onscreens.me',
+      perPage: 12,
+      sorts: [
+        { title: 'Новые', value: 'created_at' },
+        { title: 'Обновлённые', value: 'updated_at' }
+      ],
+      // у API нет «списка без запроса»: платформа ищется по названию (она есть в заголовке каждой записи)
+      categories: [
+        { title: 'Все', slug: '' },
+        { title: 'BongaCams', slug: 'bongacams' },
+        { title: 'Chaturbate', slug: 'chaturbate' },
+        { title: 'Stripchat', slug: 'stripchat' },
+        { title: 'Cam4', slug: 'cam4' },
+        { title: 'CamSoda', slug: 'camsoda' }
+      ],
+      cursors: {},
+      cleanTitle: function (t) {
+        return String(t || '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/\s+/g, ' ').trim();
+      },
+      loadList: function (params, success, error) {
+        var self = this;
+        var page = params.page || 1;
+        var q = String(params.search || '').trim();
+        var cat = params.cat || '';
+        var sort = params.sort || 'created_at';
+        var key = (q || cat || 'cam') + '|' + cat + '|' + sort;
+        if (page === 1) self.cursors[key] = {};
+        var cursor = '';
+        if (page > 1) {
+          cursor = (self.cursors[key] || {})[page - 1] || '';
+          if (!cursor) { error(); return; }
+        }
+        var url = self.baseUrl + '/v1/enhanced-search?q=' + encodeURIComponent(q || cat || 'cam') +
+          '&limit=' + self.perPage + '&sort=' + encodeURIComponent(sort);
+        if (q && cat) url += '&tags=' + encodeURIComponent(cat);
+        if (cursor) url += '&cursor=' + encodeURIComponent(cursor);
+
+        fetchJson(url, function (json) {
+          var vids = json && json.success && json.videos;
+          if (!vids || !vids.length) { error(); return; }
+          var list = [];
+          vids.forEach(function (v) {
+            if (!v || !v.video_id || v.published === false) return;
+            var ip = v.image_poster || {};
+            list.push({
+              name: self.cleanTitle(v.title) || v.model || 'Видео',
+              picture: ip.link_medium || ip.link_thumb || ip.link_direct || '',
+              video: self.baseUrl + '/' + v.video_id + '/' + (v.slug || ''),
+              time: v.duration_seconds ? formatDuration(v.duration_seconds) : '',
+              needParse: true,
+              source: 'onscreens',
+              bookmark: {}
+            });
+          });
+          if (!list.length) { error(); return; }
+          (self.cursors[key] = self.cursors[key] || {})[page] = json.cursor || '';
+          success({
+            results: Utils.fixList(list),
+            collection: true,
+            total_pages: json.cursor ? page + 1 : page
+          });
+        }, error, { 'Accept': 'application/json' });
+      },
+
+      // ---- VOE: расшифровка JSON с источниками ----
+      rot13: function (str) {
+        return str.replace(/[a-zA-Z]/g, function (c) {
+          var b = c <= 'Z' ? 65 : 97;
+          return String.fromCharCode((c.charCodeAt(0) - b + 13) % 26 + b);
+        });
+      },
+      voeDecode: function (enc) {
+        try {
+          var v = this.rot13(String(enc));
+          ['@$', '^^', '~@', '%?', '*~', '!!', '#&'].forEach(function (pt) { v = v.split(pt).join(''); });
+          v = v.replace(/_/g, '');
+          var pad = function (x) { while (x.length % 4) x += '='; return x; };
+          var a = atob(pad(v)), shifted = '';
+          for (var i = 0; i < a.length; i++) shifted += String.fromCharCode(a.charCodeAt(i) - 3);
+          var rev = shifted.split('').reverse().join('');
+          return JSON.parse(atob(pad(rev)));
+        } catch (e) { return null; }
+      },
+      // эмбед -> объект { source, fallback:[{file,label}] }; редиректы voe.sx -> зеркало идут через JS в странице
+      resolveEmbed: function (url, depth, ok, fail) {
+        var self = this;
+        if (depth > 3) { fail('Слишком много редиректов плеера'); return; }
+        fetchText(url, function (html) {
+          html = html || '';
+          var m = /<script[^>]*type="application\/json"[^>]*>\s*(\[[\s\S]*?\])\s*<\/script>/i.exec(html);
+          if (m) {
+            var arr = null;
+            try { arr = JSON.parse(m[1]); } catch (e) { }
+            var data = arr && arr[0] ? self.voeDecode(arr[0]) : null;
+            if (data && (data.source || (data.fallback && data.fallback.length))) { ok(data); return; }
+          }
+          var rd = /window\.location\.href\s*=\s*['"](https?:\/\/[^'"]+)['"]/.exec(html) ||
+            /http-equiv=["']refresh["'][^>]*url=(https?:\/\/[^"'>\s]+)/i.exec(html);
+          if (rd && rd[1] !== url) { self.resolveEmbed(rd[1], depth + 1, ok, fail); return; }
+          var hls = /(https?:\\?\/\\?\/[^"'\s\\]+(?:\\\/[^"'\s]*)*\.m3u8[^"'\s]*)/.exec(html);
+          if (hls) { ok({ source: hls[1].replace(/\\\//g, '/') }); return; }
+          fail('Не удалось получить ссылку из плеера (VOE)');
+        }, function () { fail('Плеер недоступен'); }, { 'Accept': 'text/html,*/*' });
+      },
+      getVideoUrl: function (element, success, error) {
+        var self = this;
+        fetchText(element.video, function (html) {
+          html = html || '';
+          var m = /data-embed-src="([^"]+)"/.exec(html) ||
+            /property="og:video"[^>]*content="([^"]+)"/.exec(html) ||
+            /content="([^"]+)"[^>]*property="og:video"/.exec(html) ||
+            /"embedUrl":"([^"]+)"/.exec(html);
+          if (!m) { error('Плеер на странице не найден'); return; }
+          var embed = m[1].replace(/&amp;/g, '&').replace(/\\\//g, '/');
+          if (!/voe\.sx|\/e\/[a-z0-9]+/i.test(embed)) { error('Неподдерживаемый хост видео'); return; }
+          self.resolveEmbed(embed, 0, function (d) {
+            var q = {}, mp4 = '';
+            (d.fallback || []).forEach(function (f) {
+              if (!f || !f.file) return;
+              var label = (f.label ? f.label + 'p' : 'MP4') + (f.type && f.type !== 'mp4' ? ' ' + f.type : '');
+              q[label] = f.file;
+              if (!mp4 && /mp4/i.test(f.type || 'mp4')) mp4 = f.file;
+            });
+            if (d.source) q['HLS'] = d.source;
+            var url = mp4 || d.source;
+            if (!url) { error('Нет ссылки на видео'); return; }
+            success(url, q);
+          }, error);
+        }, function () { error('Страница видео недоступна'); }, { 'Accept': 'text/html,*/*' });
+      }
+    },
+
     upornia: {
       name: 'Upornia',
       baseUrl: 'https://upornia.com',
@@ -5336,47 +5471,6 @@
           } else {
             askNewPin();
           }
-        }
-      });
-
-      Lampa.SettingsApi.addParam({
-        component: 'pisi',
-        param: {
-          name: 'pisi_cors_proxy',
-          type: 'trigger',
-          "default": false
-        },
-        field: {
-          name: 'CORS-прокси (для браузера)',
-          description: 'Включите при работе в браузере. Для Android APK / Smart TV оставьте выключенным'
-        }
-      });
-
-      Lampa.SettingsApi.addParam({
-        component: 'pisi',
-        param: {
-          name: 'pisi_sc_pdkey',
-          type: 'input',
-          "default": '',
-          placeholder: 'pkey:pdkey'
-        },
-        field: {
-          name: 'Stripchat: ключ расшифровки',
-          description: 'Пары pkey:pdkey через пробел. Можно вставить и sha256-хэш ключа (64 hex)'
-        }
-      });
-
-      Lampa.SettingsApi.addParam({
-        component: 'pisi',
-        param: {
-          name: 'pisi_sc_keys_url',
-          type: 'input',
-          "default": '',
-          placeholder: 'https://...'
-        },
-        field: {
-          name: 'Stripchat: URL с ключами',
-          description: 'Текст или JSON с парами pkey:pdkey, подтягивается автоматически'
         }
       });
 
