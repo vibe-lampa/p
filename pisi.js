@@ -2599,10 +2599,18 @@
           cursor = (self.cursors[key] || {})[page - 1] || '';
           if (!cursor) { error(); return; }
         }
-        var url = self.baseUrl + '/v1/enhanced-search?q=' + encodeURIComponent(q || cat || 'cam') +
-          '&limit=' + self.perPage + '&sort=' + encodeURIComponent(sort);
-        if (q && cat) url += '&tags=' + encodeURIComponent(cat);
-        if (cursor) url += '&cursor=' + encodeURIComponent(cursor);
+        // без поискового запроса и с выбранной платформой - родной эндпоинт сайта /v1/tag/<slug> (как у их бесконечной ленты)
+        var useTag = !q && !!cat;
+        var limit = useTag ? 24 : self.perPage;
+        var url;
+        if (useTag) {
+          url = self.baseUrl + '/v1/tag/' + encodeURIComponent(cat) + '?limit=' + limit + '&cursor=' + encodeURIComponent(cursor);
+        } else {
+          url = self.baseUrl + '/v1/enhanced-search?q=' + encodeURIComponent(q || cat || 'cam') +
+            '&limit=' + limit + '&sort=' + encodeURIComponent(sort);
+          if (q && cat) url += '&tags=' + encodeURIComponent(cat);
+          if (cursor) url += '&cursor=' + encodeURIComponent(cursor);
+        }
 
         fetchJson(url, function (json) {
           var vids = json && json.success && json.videos;
@@ -2622,11 +2630,17 @@
             });
           });
           if (!list.length) { error(); return; }
-          (self.cursors[key] = self.cursors[key] || {})[page] = json.cursor || '';
+          // API курсор не отдаёт: сайт сам считает его на клиенте как base64("created_at|video_id") последнего видео
+          var next = json.cursor || json.next_cursor || '';
+          var last = vids[vids.length - 1];
+          if (!next && last && last.created_at && last.video_id) {
+            try { next = window.btoa(last.created_at + '|' + last.video_id); } catch (e) { next = ''; }
+          }
+          (self.cursors[key] = self.cursors[key] || {})[page] = next;
           success({
             results: Utils.fixList(list),
             collection: true,
-            total_pages: json.cursor ? page + 1 : page
+            total_pages: next ? page + 1 : page
           });
         }, error, { 'Accept': 'application/json' });
       },
