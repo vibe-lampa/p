@@ -469,7 +469,10 @@
 
       // Android: все источники сразу во внешний плеер (встроенный WebView-плеер часть ссылок не тянет). Остальные платформы не трогаем
       try {
-        if (Lampa.Platform.is('android')) {
+        if (/^blob:/i.test(streamUrl)) {
+          // blob: (Stripchat через MediaSource) внешний плеер открыть не может - только встроенный
+          video.launch_player = 'inner';
+        } else if (Lampa.Platform.is('android')) {
           video.launch_player = 'android';
         }
       } catch (e) { }
@@ -905,6 +908,365 @@
   // ============================================
   // ПАРСЕРЫ САЙТОВ (ПРЯМАЯ РАБОТА ИЗ ЛАМПЫ)
   // ============================================
+
+
+  // ============================================
+  // STRIPCHAT: прямое воспроизведение без прокси
+  // Сайт прячет URL сегментов в #EXT-X-MOUFLON:URI, а в плейлисте ставит заглушку media.mp4.
+  // Плагин сам читает плейлист, качает fMP4-сегменты и кормит ими MediaSource;
+  // плееру Lampa отдаётся blob:-ссылка.
+  // ============================================
+  var ScLive = {
+    sess: null,
+    dbg: function (m) {
+      // в консоль Lampa (вкладка Other); Noty - только если включить pisi_sc_debug_noty
+      try { console.log('[SC] ' + m); } catch (e) { }
+      try { if (Lampa.Storage.get('pisi_sc_debug_noty', false) === true) Lampa.Noty.show('SC: ' + m); } catch (e) { }
+    },
+
+    // ---- Mouflon v2: расшифровка имён сегментов ----
+    hash: null,
+    keyCache: {},
+    // известные пары pkey -> pdkey (публично обсуждаются в трекерах StreaMonitor / goondvr)
+    builtin: { '1Dzcc6OjP73LKbtI': 'Y64UVwX5RrIWnOLp' },
+    sha256: function (str) {
+      var bytes = [], i;
+      str = unescape(encodeURIComponent(str));
+      for (i = 0; i < str.length; i++) bytes.push(str.charCodeAt(i));
+      var K = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+      var H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+      var l = bytes.length;
+      bytes.push(0x80);
+      while (bytes.length % 64 !== 56) bytes.push(0);
+      var hi = Math.floor(l * 8 / 4294967296), lo = (l * 8) >>> 0;
+      bytes.push((hi >>> 24) & 255, (hi >>> 16) & 255, (hi >>> 8) & 255, hi & 255, (lo >>> 24) & 255, (lo >>> 16) & 255, (lo >>> 8) & 255, lo & 255);
+      var rot = function (x, n) { return (x >>> n) | (x << (32 - n)); };
+      for (var o = 0; o < bytes.length; o += 64) {
+        var w = [];
+        for (i = 0; i < 16; i++) w[i] = (bytes[o + i * 4] << 24) | (bytes[o + i * 4 + 1] << 16) | (bytes[o + i * 4 + 2] << 8) | bytes[o + i * 4 + 3];
+        for (i = 16; i < 64; i++) {
+          var s0 = rot(w[i - 15], 7) ^ rot(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+          var s1 = rot(w[i - 2], 17) ^ rot(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+          w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
+        }
+        var a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+        for (i = 0; i < 64; i++) {
+          var S1 = rot(e, 6) ^ rot(e, 11) ^ rot(e, 25);
+          var ch = (e & f) ^ (~e & g);
+          var t1 = (h + S1 + ch + K[i] + w[i]) | 0;
+          var S0 = rot(a, 2) ^ rot(a, 13) ^ rot(a, 22);
+          var mj = (a & b) ^ (a & c) ^ (b & c);
+          var t2 = (S0 + mj) | 0;
+          h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
+        }
+        H[0] = (H[0] + a) | 0; H[1] = (H[1] + b) | 0; H[2] = (H[2] + c) | 0; H[3] = (H[3] + d) | 0;
+        H[4] = (H[4] + e) | 0; H[5] = (H[5] + f) | 0; H[6] = (H[6] + g) | 0; H[7] = (H[7] + h) | 0;
+      }
+      var out = [];
+      for (i = 0; i < 8; i++) out.push((H[i] >>> 24) & 255, (H[i] >>> 16) & 255, (H[i] >>> 8) & 255, H[i] & 255);
+      return out;
+    },
+    // base64 (XOR-sha256(key)) -> строка или null
+    xorDec: function (b64, hash) {
+      try {
+        b64 = b64.replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/, '');
+        while (b64.length % 4) b64 += '=';
+        var bin = atob(b64), r = '';
+        for (var i = 0; i < bin.length; i++) r += String.fromCharCode(bin.charCodeAt(i) ^ hash[i % hash.length]);
+        return r;
+      } catch (e) { return null; }
+    },
+    // v2: .../<id>_<ENC reversed>_<ts>.mp4 -> подставляем расшифрованную часть
+    // имя: <id>_<res>_<codec>_<n>_<ENC>_<ts>[_partN].mp4 ; ENC = перевёрнутый base64
+    encOf: function (uri) {
+      var m = /_([^_?#]+)_(\d+(?:_part\d+)?)\.mp4(?:[?#].*)?$/.exec(uri);
+      return m ? m[1] : '';
+    },
+    decUri: function (uri, hash) {
+      if (!hash) return uri;
+      var enc = this.encOf(uri);
+      if (!enc) return uri;
+      var dec = this.xorDec(enc.split('').reverse().join(''), hash);
+      if (!dec || !/^[\x21-\x7e]+$/.test(dec) || dec.indexOf('?') >= 0 || dec.indexOf('#') >= 0) return uri;
+      return uri.replace('_' + enc + '_', '_' + dec + '_');
+    },
+    rawUris: function (txt) {
+      var out = [], lines = txt.split(/\r?\n/);
+      for (var i = 0; i < lines.length; i++) if (lines[i].indexOf('#EXT-X-MOUFLON:URI:') === 0) out.push(lines[i].slice(19).trim());
+      return out;
+    },
+    // проверка кандидата: расшифровка образца должна дать нормальное имя
+    tryKey: function (key, sample) {
+      var h = /^[0-9a-f]{64}$/i.test(key) ? null : this.sha256(key);
+      if (!h) { h = []; for (var i = 0; i < 64; i += 2) h.push(parseInt(key.substr(i, 2), 16)); }
+      return this.decUri(sample, h) !== sample ? h : null;
+    },
+    // pdkey: вручную (pisi_sc_pdkey) -> кэш -> URL с ключами (pisi_sc_keys_url) -> Doppio*.js сайта
+    prepare: function (pkey, sample, ok, fail) {
+      var self = this;
+      var tryList = function (list) {
+        for (var i = 0; i < list.length; i++) {
+          var h = null; try { h = self.tryKey(list[i], sample); } catch (e) { }
+          if (h) { self.hash = h; self.keyCache[pkey] = list[i]; self.dbg('pdkey ok'); ok(); return true; }
+        }
+        return false;
+      };
+      var pairs = function (t) {
+        var re = /([A-Za-z0-9]{8,}):([A-Za-z0-9]{8,})/g, mm, pr = [], rs = [];
+        while ((mm = re.exec(t || ''))) { if (mm[1] === pkey) pr.push(mm[2]); else rs.push(mm[2]); }
+        var lit = new RegExp('"' + pkey + '"\\s*:\\s*"([^"]+)"').exec(t || '');
+        if (lit) pr.unshift(lit[1]);
+        return pr.concat(rs);
+      };
+      var failed = function () {
+        var pp = sample.split('_'), en = self.encOf(sample), rv = '';
+        try { rv = String(self.xorDec(en.split('').reverse().join(''), self.sha256(self.builtin[pkey] || ''))); } catch (e) { }
+        self.dbg('pdkey не подошёл. pkey=' + pkey + ' parts=' + pp.length + ' enc=' + en + ' dec=' + rv.replace(/[^\x20-\x7e]/g, '?') + ' uri=' + sample.slice(-90));
+        fail(pkey + ' | parts=' + pp.length + ' enc=' + en + ' dec=' + rv.replace(/[^\x20-\x7e]/g, '?') + ' uri=' + sample.slice(-70));
+      };
+
+      var cands = [];
+      if (self.keyCache[pkey]) cands.push(self.keyCache[pkey]);
+      if (self.builtin[pkey]) cands.push(self.builtin[pkey]);
+      cands = cands.concat(pairs(String(Lampa.Storage.get('pisi_sc_pdkey', '') || '')));
+      var manual = String(Lampa.Storage.get('pisi_sc_pdkey', '') || '').trim();
+      if (manual && manual.indexOf(':') < 0) cands = cands.concat(manual.split(/[\s,;]+/));
+      if (tryList(cands)) return;
+
+      var auto = function () {
+        fetchText('https://stripchat.com/api/front/v3/config/static', function (t) {
+          var j, o, v;
+          try { j = JSON.parse(t); var st = j.static || j; o = st.features.MMPExternalSourceOrigin; v = st.featuresV2.playerModuleExternalLoading.mmpVersion; } catch (e) { }
+          if (!o || !v) { self.dbg('нет mmp в config'); failed(); return; }
+          var base = o + '/v' + v;
+          fetchText(base + '/main.js', function (mj) {
+            var m = /require\("\.\/(Doppio[^"]*?\.js)"\)/.exec(mj) || /(Doppio[\w.\-]*\.js)/.exec(mj);
+            if (!m) { self.dbg('Doppio*.js не найден'); failed(); return; }
+            fetchText(base + '/' + m[1], function (dj) {
+              if (!tryList(pairs(dj))) failed();
+            }, function () { self.dbg('Doppio.js не скачался'); failed(); }, { 'Accept': '*/*' });
+          }, function () { self.dbg('main.js не скачался'); failed(); }, { 'Accept': '*/*' });
+        }, function () { self.dbg('config не скачался'); failed(); }, { 'Accept': 'application/json, */*' });
+      };
+
+      var syncUrl = String(Lampa.Storage.get('pisi_sc_keys_url', '') || '').trim();
+      if (!syncUrl) { auto(); return; }
+      fetchText(syncUrl, function (t) {
+        if (!tryList(pairs(t))) { self.dbg('в URL ключей нет подходящего'); auto(); }
+      }, function () { self.dbg('URL ключей не скачался'); auto(); }, { 'Accept': '*/*' });
+    },
+    u32: function (u, o) { return u[o] * 16777216 + (u[o + 1] << 16) + (u[o + 2] << 8) + u[o + 3]; },
+    // обход MP4-боксов; fn(type, bodyStart, end)
+    boxes: function (u, s, e, fn) {
+      while (s + 8 <= e) {
+        var sz = this.u32(u, s);
+        var t = String.fromCharCode(u[s + 4], u[s + 5], u[s + 6], u[s + 7]);
+        var hdr = 8;
+        if (sz === 1) { sz = this.u32(u, s + 8) * 4294967296 + this.u32(u, s + 12); hdr = 16; }
+        if (sz === 0) sz = e - s;
+        if (sz < hdr || s + sz > e) break;
+        fn(t, s + hdr, s + sz);
+        s += sz;
+      }
+    },
+    // из init-сегмента: id и timescale видеодорожки
+    videoTrack: function (u) {
+      var self = this, res = null;
+      self.boxes(u, 0, u.length, function (t, s, e) {
+        if (t !== 'moov') return;
+        self.boxes(u, s, e, function (t2, s2, e2) {
+          if (t2 !== 'trak') return;
+          var id = 0, ts = 0, hd = '';
+          self.boxes(u, s2, e2, function (t3, s3, e3) {
+            if (t3 === 'tkhd') id = self.u32(u, s3 + (u[s3] === 1 ? 20 : 12));
+            if (t3 === 'mdia') self.boxes(u, s3, e3, function (t4, s4) {
+              if (t4 === 'mdhd') ts = self.u32(u, s4 + (u[s4] === 1 ? 20 : 12));
+              if (t4 === 'hdlr') hd = String.fromCharCode(u[s4 + 8], u[s4 + 9], u[s4 + 10], u[s4 + 11]);
+            });
+          });
+          if (hd === 'vide' && !res) res = { id: id, ts: ts };
+        });
+      });
+      return res;
+    },
+    // время начала первого фрагмента видеодорожки (сек)
+    firstTime: function (u, vt) {
+      var self = this, out = null;
+      self.boxes(u, 0, u.length, function (t, s, e) {
+        if (t !== 'moof' || out !== null) return;
+        self.boxes(u, s, e, function (t2, s2, e2) {
+          if (t2 !== 'traf' || out !== null) return;
+          var id = 0, base = null;
+          self.boxes(u, s2, e2, function (t3, s3) {
+            if (t3 === 'tfhd') id = self.u32(u, s3 + 4);
+            if (t3 === 'tfdt') base = u[s3] === 1 ? self.u32(u, s3 + 4) * 4294967296 + self.u32(u, s3 + 8) : self.u32(u, s3 + 4);
+          });
+          if (id === vt.id && base !== null) out = base / vt.ts;
+        });
+      });
+      return out;
+    },
+    // Mouflon-плейлист -> { init, segs:[url], target }
+    parse: function (txt) {
+      var lines = txt.split(/\r?\n/), pending = '', segs = [], init = '', target = 2;
+      for (var i = 0; i < lines.length; i++) {
+        var l = lines[i];
+        var m = /^#EXT-X-MAP:URI="([^"]+)"/.exec(l);
+        if (m) { init = m[1]; continue; }
+        m = /^#EXT-X-TARGETDURATION:(\d+)/.exec(l);
+        if (m) { target = parseInt(m[1], 10) || 2; continue; }
+        if (l.indexOf('#EXT-X-MOUFLON:URI:') === 0) { pending = this.decUri(l.slice(19).trim(), this.hash); continue; }
+        if (l.indexOf('#EXT-X-PART:') === 0) { pending = ''; continue; }
+        if (l && l.charAt(0) !== '#') {
+          if (pending) segs.push(pending);
+          pending = '';
+        }
+      }
+      return { init: init, segs: segs, target: target };
+    },
+    bin: function (url, ok, fail) {
+      var x = new XMLHttpRequest();
+      x.open('GET', url, true);
+      x.responseType = 'arraybuffer';
+      x.timeout = 15000;
+      x.onload = function () {
+        if (x.status >= 200 && x.status < 300 && x.response) ok(new Uint8Array(x.response));
+        else fail(x.status);
+      };
+      x.onerror = x.ontimeout = function () { fail(0); };
+      x.send();
+    },
+    stop: function () {
+      var s = this.sess;
+      if (!s) return;
+      this.sess = null;
+      s.dead = true;
+      clearTimeout(s.timer);
+      try { if (s.ms && s.ms.readyState === 'open') s.ms.endOfStream(); } catch (e) { }
+      try { URL.revokeObjectURL(s.url); } catch (e) { }
+    },
+    // playlistUrl - готовая ссылка на медиа-плейлист с psch/pkey; codecs - из мастера
+    start: function (playlistUrl, codecs, first, success, error) {
+      var self = this;
+      self.stop();
+      var MS = window.MediaSource || window.WebKitMediaSource;
+      if (!MS) { error('MediaSource не поддерживается на этом устройстве'); return; }
+      var mime = 'video/mp4; codecs="' + codecs + '"';
+      if (MS.isTypeSupported && !MS.isTypeSupported(mime)) { error('Кодек не поддерживается: ' + codecs); return; }
+
+      var ms = new MS();
+      var sess = { ms: ms, url: URL.createObjectURL(ms), dead: false, timer: 0, seen: {}, queue: [], sb: null, offsetSet: false, vt: null, fails: 0 };
+      self.sess = sess;
+
+      var pump = function () {
+        var sb = sess.sb;
+        if (sess.dead || !sb || sb.updating || !sess.queue.length) return;
+        var item = sess.queue.shift();
+        try {
+          if (item.media && !sess.offsetSet && sess.vt) {
+            var t0 = self.firstTime(item.data, sess.vt);
+            if (t0 !== null) { sb.timestampOffset = -t0; sess.offsetSet = true; }
+          }
+          sb.appendBuffer(item.data);
+        } catch (e) {
+          // переполнение буфера - чистим старое и пробуем снова
+          if (!sess.warned) { sess.warned = true; self.dbg('append error: ' + (e && e.name)); }
+          sess.queue.unshift(item);
+          try {
+            if (sb.buffered.length) sb.remove(sb.buffered.start(0), Math.max(sb.buffered.start(0), sb.buffered.end(sb.buffered.length - 1) - 20));
+          } catch (x) { }
+        }
+      };
+
+      var trim = function () {
+        var sb = sess.sb;
+        try {
+          if (sb && !sb.updating && sb.buffered.length) {
+            var st = sb.buffered.start(0), en = sb.buffered.end(sb.buffered.length - 1);
+            if (en - st > 60) sb.remove(st, en - 40);
+          }
+        } catch (e) { }
+      };
+
+      var poll = function (initDone) {
+        if (sess.dead || ms.readyState !== 'open') { self.stop(); return; }
+        fetchText(playlistUrl, function (txt) {
+          if (sess.dead) return;
+          var pl = self.parse(txt || '');
+          if (!pl.segs.length) { if (++sess.fails > 8) self.stop(); else sess.timer = setTimeout(function () { poll(true); }, 1000); return; }
+          sess.fails = 0;
+          var fresh = pl.segs.filter(function (u) { return !sess.seen[u]; });
+          if (!initDone) fresh = fresh.slice(-first);
+          else if (fresh.length > 5) fresh = fresh.slice(-5);
+          var left = fresh.length;
+          var results = [];
+          var done = function () {
+            if (!sess.sd) { sess.sd = 1; self.dbg('сегментов скачано: ' + results.length); }
+            results.sort(function (a, b) { return a.i - b.i; });
+            results.forEach(function (r) { sess.queue.push({ media: true, data: r.d }); });
+            pump(); trim();
+            sess.timer = setTimeout(function () { poll(true); }, Math.max(700, pl.target * 500));
+          };
+          if (!left) { done(); return; }
+          fresh.forEach(function (u, i) {
+            sess.seen[u] = true;
+            self.bin(u, function (d) { results.push({ i: i, d: d }); if (--left === 0) done(); },
+              function (st) { if (!sess.sf) { sess.sf = 1; self.dbg('сегмент не скачался: ' + st); } if (--left === 0) done(); });
+          });
+        }, function () {
+          if (++sess.fails > 8) self.stop(); else sess.timer = setTimeout(function () { poll(true); }, 1500);
+        }, { 'Accept': '*/*' });
+      };
+
+      ms.addEventListener('sourceopen', function () {
+        if (sess.dead || sess.sb) return;
+        self.dbg('sourceopen');
+        fetchText(playlistUrl, function (txt) {
+          var pl = self.parse(txt || '');
+          if (!pl.init) { self.dbg('нет init в плейлисте'); self.stop(); return; }
+          self.bin(pl.init, function (initData) {
+            if (sess.dead) return;
+            try {
+              sess.sb = ms.addSourceBuffer(mime);
+            } catch (e) { self.dbg('addSourceBuffer: ' + (e && e.name)); self.stop(); return; }
+            sess.vt = self.videoTrack(initData);
+            self.dbg('init ' + initData.length + ' байт, vt=' + (sess.vt ? sess.vt.id + '/' + sess.vt.ts : 'нет'));
+            sess.sb.addEventListener('updateend', function () {
+              sess.ue = (sess.ue || 0) + 1;
+              if (sess.ue <= 3) {
+                var r = '';
+                try { r = sess.sb.buffered.length ? sess.sb.buffered.start(0).toFixed(1) + '-' + sess.sb.buffered.end(0).toFixed(1) : 'пусто'; } catch (e) { }
+                self.dbg('append #' + sess.ue + ' buf ' + r);
+              }
+              pump();
+            });
+            sess.sb.addEventListener('error', function () { self.dbg('SourceBuffer error event'); });
+            sess.queue.push({ media: false, data: initData });
+            pump();
+            poll(false);
+          }, function (st) { self.dbg('init не скачался: ' + st); self.stop(); });
+        }, function () { self.dbg('плейлист не скачался'); self.stop(); }, { 'Accept': '*/*' });
+      });
+
+      sess.t = Date.now();
+      setTimeout(function () {
+        if (self.sess !== sess) return;
+        var v = document.querySelector('video'), b = '';
+        try { if (v && v.buffered.length) b = v.buffered.start(0).toFixed(1) + '-' + v.buffered.end(0).toFixed(1); } catch (e) { }
+        self.dbg('ms=' + ms.readyState + ' video: ' + (v ? 'rs=' + v.readyState + ' err=' + (v.error ? v.error.code : 0) + ' t=' + v.currentTime.toFixed(1) + ' buf=' + b + ' src=' + (v.src ? v.src.slice(0, 5) : '-') : 'нет'));
+      }, 6000);
+      if (!self.bound) {
+        self.bound = true;
+        try {
+          if (Lampa.Player && Lampa.Player.listener) Lampa.Player.listener.follow('destroy', function () {
+            // Lampa шлёт destroy и при старте нового воспроизведения - его игнорируем
+            if (self.sess && Date.now() - self.sess.t > 4000) self.stop();
+          });
+        } catch (e) { }
+      }
+      success(sess.url, {});
+    }
+  };
 
   var Sources = {
     eporner: {
@@ -1933,6 +2295,141 @@
           success(master, q);
         }, function () {
           error('Ошибка получения стрима BongaCams');
+        }, { 'Accept': '*/*' });
+      }
+    },
+
+    stripchat: {
+      name: 'Stripchat (Live)',
+      baseUrl: 'https://stripchat.com',
+      perPage: 60,
+      sorts: [
+        { title: 'По зрителям', value: 'viewersRating' },
+        { title: 'Рейтинг', value: 'stripRanking' }
+      ],
+      categories: [
+        { title: 'Девушки', slug: 'girls' },
+        { title: 'Пары', slug: 'couples' },
+        { title: 'Парни', slug: 'men' },
+        { title: 'Трансы', slug: 'trans' }
+      ],
+      apiHdrs: { 'Accept': 'application/json, text/plain, */*', 'Front-Version': '12.2.8' },
+      makeList: function (models, q) {
+        var list = [];
+        (models || []).forEach(function (m) {
+          if (!m || !m.username || !m.id) return;
+          if (m.status && m.status !== 'public') return;
+          if (q && String(m.username).toLowerCase().indexOf(q) === -1) return;
+          var ts = m.popularSnapshotTimestamp || m.snapshotTimestamp;
+          list.push({
+            name: m.username + (m.country ? ' (' + String(m.country).toUpperCase() + ')' : ''),
+            picture: ts ? 'https://img.doppiocdn.media/snapshot/' + m.id + '/' + ts : (m.previewUrlThumbSmall || m.avatarUrl || ''),
+            video: String(m.id),
+            username: m.username,
+            time: m.viewersCount ? m.viewersCount + ' зрит.' : 'LIVE',
+            needParse: true,
+            source: 'stripchat',
+            bookmark: {}
+          });
+        });
+        return list;
+      },
+      postJson: function (url, body, success, error) {
+        var req = new Lampa.Reguest();
+        req.native(url, function (res) {
+          try { success(typeof res === 'string' ? JSON.parse(res) : res); } catch (e) { error(e); }
+        }, error, JSON.stringify(body), {
+          dataType: 'text',
+          timeout: 25000,
+          headers: { 'Content-Type': 'application/json', 'Front-Version': '12.2.8' }
+        });
+      },
+      loadList: function (params, success, error) {
+        var self = this;
+        var page = params.page || 1;
+        var tag = params.cat || 'girls';
+        var sort = params.sort || 'viewersRating';
+        var q = (params.search || '').toLowerCase();
+        var offset = self.perPage * (page - 1);
+
+        var finish = function (json) {
+          var models = json && json.models;
+          if (!models || !models.length) return false;
+          var list = self.makeList(models, q);
+          if (!list.length) return false;
+          var total = json.filteredCount || json.totalCount || 0;
+          success({
+            results: Utils.fixList(list),
+            collection: true,
+            total_pages: total ? Math.min(Math.ceil(total / self.perPage), 30) : 30
+          });
+          return true;
+        };
+
+        var viaPost = function () {
+          self.postJson(self.baseUrl + '/api/front/models', {
+            removeShows: false, recInFeatured: false, favoriteIds: [], watchedIds: [],
+            limit: self.perPage, offset: offset, primaryTag: tag, sortBy: sort,
+            nic: true, byw: false, iem: true, ctryTop: true, gwb: true
+          }, function (json) {
+            if (!finish(json)) error();
+          }, error);
+        };
+
+        var url = self.baseUrl + '/api/front/models?limit=' + self.perPage + '&offset=' + offset +
+          '&primaryTag=' + encodeURIComponent(tag) + '&sortBy=' + encodeURIComponent(sort);
+        fetchJson(url, function (json) {
+          if (!finish(json)) viaPost();
+        }, viaPost, self.apiHdrs);
+      },
+      // video = id модели. Мастер -> выбор качества -> MediaSource (см. ScLive)
+      getVideoUrl: function (element, success, error) {
+        var id = String(element.video || '');
+        if (!/^\d+$/.test(id)) { error('Нет id стрима'); return; }
+        var masterUrl = 'https://edge-hls.doppiocdn.media/hls/' + id + '/master/' + id + '_auto.m3u8?playlistType=lowLatency';
+        fetchText(masterUrl, function (txt) {
+          if (!txt || txt.indexOf('#EXTM3U') === -1) { error('Стрим оффлайн или приватный'); return; }
+          var key = '';
+          var km = /#EXT-X-MOUFLON:PSCH:v2:(\S+)/.exec(txt);
+          if (km) key = km[1];
+          if (!key) { error('Stripchat: нет ключа плейлиста'); return; }
+          var want = parseInt(Lampa.Storage.get('pisi_sc_quality', '480'), 10) || 480;
+          var lines = txt.split(/\r?\n/), best = null;
+          for (var i = 0; i < lines.length; i++) {
+            if (lines[i].indexOf('#EXT-X-STREAM-INF') !== 0) continue;
+            var uri = (lines[i + 1] || '').trim();
+            if (!uri || uri.charAt(0) === '#') continue;
+            var rs = /RESOLUTION=(\d+)x(\d+)/.exec(lines[i]);
+            var h = rs ? Math.min(parseInt(rs[1], 10), parseInt(rs[2], 10)) : 0;
+            var cd = /CODECS="([^"]+)"/.exec(lines[i]);
+            var cand = { url: uri, h: h, codecs: cd ? cd[1] : 'avc1.4d601f,mp4a.40.2' };
+            // ближайшее к выбранному качество, при равенстве - то, что не выше
+            if (!best || Math.abs(h - want) < Math.abs(best.h - want) || (Math.abs(h - want) === Math.abs(best.h - want) && h < best.h)) best = cand;
+          }
+          if (!best) { error('Stripchat: нет потоков'); return; }
+          var plUrl = best.url + (best.url.indexOf('?') < 0 ? '?' : '&') + 'psch=v2&pkey=' + encodeURIComponent(key);
+          var viaMse = function () {
+          // проверяем, что медиа-плейлист живой
+          fetchText(plUrl, function (pt) {
+            pt = pt || '';
+            var raw = ScLive.rawUris(pt);
+            var go = function () {
+              var pl = ScLive.parse(pt);
+              if (!pl.init || !pl.segs.length) { error('Стрим оффлайн или приватный'); return; }
+              ScLive.start(plUrl, best.codecs, 2, success, error);
+            };
+            if (!raw.length) { go(); return; }
+            ScLive.hash = null;
+            ScLive.prepare(key, raw[raw.length - 1], go, function (pk) {
+              error('Stripchat: ключ не подошёл, pkey ' + pk);
+            });
+          }, function () {
+            error('Ошибка получения стрима Stripchat');
+          }, { 'Accept': '*/*' });
+          };
+          viaMse();
+        }, function () {
+          error('Ошибка получения стрима Stripchat');
         }, { 'Accept': '*/*' });
       }
     },
@@ -4721,6 +5218,34 @@
         field: {
           name: 'CORS-прокси (для браузера)',
           description: 'Включите при работе в браузере. Для Android APK / Smart TV оставьте выключенным'
+        }
+      });
+
+      Lampa.SettingsApi.addParam({
+        component: 'pisi',
+        param: {
+          name: 'pisi_sc_pdkey',
+          type: 'input',
+          "default": '',
+          placeholder: 'pkey:pdkey'
+        },
+        field: {
+          name: 'Stripchat: ключ расшифровки',
+          description: 'Пары pkey:pdkey через пробел. Можно вставить и sha256-хэш ключа (64 hex)'
+        }
+      });
+
+      Lampa.SettingsApi.addParam({
+        component: 'pisi',
+        param: {
+          name: 'pisi_sc_keys_url',
+          type: 'input',
+          "default": '',
+          placeholder: 'https://...'
+        },
+        field: {
+          name: 'Stripchat: URL с ключами',
+          description: 'Текст или JSON с парами pkey:pdkey, подтягивается автоматически'
         }
       });
 
