@@ -471,7 +471,9 @@
       try {
         if (/^blob:/i.test(streamUrl)) {
           // blob: (Stripchat через MediaSource) внешний плеер открыть не может - только встроенный
-          video.launch_player = 'inner';
+          // 'lampa' понимают и старые, и новые сборки Lampa ('inner' - только новые)
+          video.launch_player = 'lampa';
+          try { if (Lampa.Player && Lampa.Player.runas) Lampa.Player.runas('lampa'); } catch (e) { }
         } else if (Lampa.Platform.is('android')) {
           video.launch_player = 'android';
         }
@@ -1249,6 +1251,19 @@
       });
 
       sess.t = Date.now();
+      // диагностика: что делает плеер Lampa и сам <video> в первые секунды
+      var vdbg = function (tag) {
+        var v = document.querySelector('video');
+        self.dbg('+' + (Date.now() - sess.t) + 'мс ' + tag + ': video=' + (v ? 'есть rs=' + v.readyState + ' err=' + (v.error ? v.error.code + '/' + (v.error.message || '') : 0) + ' src=' + (v.src ? v.src.slice(0, 5) : '-') : 'нет') + ' ms=' + ms.readyState);
+      };
+      setTimeout(function () { if (self.sess === sess) vdbg('1.5с'); }, 1500);
+      setTimeout(function () { if (self.sess === sess) vdbg('3с'); }, 3000);
+      sess.evt = function (name, e) {
+        var m = '';
+        try { m = JSON.stringify(e && (e.error || e.msg || e)).slice(0, 160); } catch (x) { }
+        self.dbg('player ' + name + ' +' + (Date.now() - sess.t) + 'мс ' + m);
+      };
+      setTimeout(function () { if (self.sess === sess) vdbg('6с'); }, 6000);
       setTimeout(function () {
         if (self.sess !== sess) return;
         var v = document.querySelector('video'), b = '';
@@ -1257,6 +1272,13 @@
       }, 6000);
       if (!self.bound) {
         self.bound = true;
+        try {
+          if (Lampa.Player && Lampa.Player.listener) {
+            ['start', 'ready', 'error', 'destroy'].forEach(function (n) {
+              Lampa.Player.listener.follow(n, function (e) { if (self.sess && self.sess.evt) self.sess.evt(n, e); });
+            });
+          }
+        } catch (e) { }
         try {
           if (Lampa.Player && Lampa.Player.listener) Lampa.Player.listener.follow('destroy', function () {
             // Lampa шлёт destroy и при старте нового воспроизведения - его игнорируем
@@ -1978,37 +2000,103 @@
         { title: 'Парни', slug: 'm' },
         { title: 'Трансы', slug: 't' }
       ],
-      buildUrl: function (params) {
-        var page = params.page || 1;
-        var offset = (page - 1) * 30;
-        var url = 'https://chaturbate.com/api/ts/roomlist/room-list/?limit=30&offset=' + offset;
-        if (params.cat) url += '&genders=' + encodeURIComponent(params.cat);
-        if (params.search) url += '&keywords=' + encodeURIComponent(params.search);
+      roomsUrl: function (offset, limit, cat, keywords) {
+        var url = 'https://chaturbate.com/api/ts/roomlist/room-list/?limit=' + limit + '&offset=' + offset;
+        if (cat) url += '&genders=' + encodeURIComponent(cat);
+        if (keywords) url += '&keywords=' + encodeURIComponent(keywords);
         return url;
       },
+      mapRoom: function (r) {
+        return {
+          name: r.username + (r.display_age ? ' (' + r.display_age + ')' : '') + (r.subject ? ' — ' + r.subject : ''),
+          picture: r.img || '',
+          video: r.username,
+          time: r.num_users ? r.num_users + ' зрит.' : 'LIVE',
+          needParse: true,
+          source: 'chaturbate',
+          bookmark: {}
+        };
+      },
       loadList: function (params, success, error) {
-        fetchJson(this.buildUrl(params), function (json) {
-          if (!json || !json.rooms || !json.rooms.length) {
-            error();
-            return;
-          }
-          var list = json.rooms.map(function (r) {
-            return {
-              name: r.username + (r.display_age ? ' (' + r.display_age + ')' : '') + (r.subject ? ' — ' + r.subject : ''),
-              picture: r.img || '',
-              video: r.username,
-              time: r.num_users ? r.num_users + ' зрит.' : 'LIVE',
-              needParse: true,
-              source: 'chaturbate',
-              bookmark: {}
-            };
-          });
+        var self = this;
+        var page = params.page || 1;
+        var q = String(params.search || '').trim();
+
+        function done(rooms, totalPages) {
+          if (!rooms.length) { error(); return; }
           success({
-            results: Utils.fixList(list),
+            results: Utils.fixList(rooms.map(function (r) { return self.mapRoom(r); })),
             collection: true,
-            total_pages: 50
+            total_pages: totalPages
           });
-        }, error);
+        }
+
+        if (!q) {
+          fetchJson(self.roomsUrl((page - 1) * 30, 30, params.cat, ''), function (json) {
+            done(json && json.rooms || [], 50);
+          }, error);
+          return;
+        }
+
+        // Поиск: сервер может игнорировать keywords, поэтому проверяем совпадения на клиенте
+        var words = q.toLowerCase().split(/\s+/);
+        function match(r) {
+          var hay = [r.username, r.display_name, r.subject, (r.tags || []).join(' ')].join(' ').toLowerCase();
+          return words.every(function (w) { return hay.indexOf(w) !== -1; });
+        }
+
+        // Прямое попадание по нику (один токен без пробелов)
+        function userCard(cb) {
+          if (page > 1 || !/^[A-Za-z0-9_@\-]+$/.test(q)) { cb(null); return; }
+          fetchJson('https://chaturbate.com/api/chatvideocontext/' + encodeURIComponent(q.replace(/^@/, '')) + '/', function (d) {
+            if (d && d.broadcaster_username) {
+              cb({
+                username: d.broadcaster_username,
+                img: 'https://roomimg.stream.highwebmedia.com/ri/' + d.broadcaster_username + '.jpg',
+                subject: d.room_title || '',
+                num_users: d.num_viewers || 0
+              });
+            } else cb(null);
+          }, function () { cb(null); });
+        }
+
+        function merge(card, rooms, totalPages) {
+          if (card) {
+            rooms = rooms.filter(function (r) { return String(r.username).toLowerCase() !== String(card.username).toLowerCase(); });
+            rooms.unshift(card);
+          }
+          done(rooms, totalPages);
+        }
+
+        userCard(function (card) {
+          fetchJson(self.roomsUrl((page - 1) * 90, 90, params.cat, q), function (json) {
+            var rooms = json && json.rooms || [];
+            var matched = rooms.filter(match);
+
+            // сервер фильтрует корректно
+            if (rooms.length && matched.length >= rooms.length * 0.5) {
+              merge(card, rooms, 50);
+              return;
+            }
+            // сервер игнорирует keywords: сканируем список на клиенте (только для 1-й страницы)
+            if (page > 1) { merge(card, [], 1); return; }
+
+            var found = matched.slice(), seen = {}, i = 1, MAX = 15;
+            found.forEach(function (r) { seen[r.username] = 1; });
+            (function next() {
+              if (i >= MAX) { merge(card, found, 1); return; }
+              fetchJson(self.roomsUrl(i * 90, 90, params.cat, ''), function (j) {
+                var chunk = j && j.rooms || [];
+                if (!chunk.length) { merge(card, found, 1); return; }
+                chunk.forEach(function (r) {
+                  if (!seen[r.username] && match(r)) { seen[r.username] = 1; found.push(r); }
+                });
+                i++;
+                next();
+              }, function () { merge(card, found, 1); });
+            })();
+          }, function () { merge(card, [], 1); });
+        });
       },
       getVideoUrl: function (element, success, error) {
         var ctxUrl = 'https://chaturbate.com/api/chatvideocontext/' + encodeURIComponent(element.video) + '/';
@@ -2184,8 +2272,46 @@
       baseUrl: 'https://ru20.bongacams.com',
       videoHost: 'bcvcdn.com',
       perPage: 36,
+      // slug: 'female'/'new' — вкладка (livetab), 'c:xxx' — категория (параметр category)
       categories: [
-        { title: 'Девушки', slug: 'female' }
+        { title: 'Все', slug: 'female' },
+        { title: 'Новые', slug: 'new' },
+        { title: 'BBW', slug: 'c:bbw' },
+        { title: 'Азиатки', slug: 'c:asian' },
+        { title: 'Анал', slug: 'c:anal' },
+        { title: 'Арабки', slug: 'c:arab' },
+        { title: 'Беременность', slug: 'c:pregnant' },
+        { title: 'Блондинки', slug: 'c:blonde' },
+        { title: 'Большие попы', slug: 'c:big-ass' },
+        { title: 'Большие сиськи', slug: 'c:big-tits' },
+        { title: 'Бондаж', slug: 'c:bondage' },
+        { title: 'Бритые киски', slug: 'c:shaved-pussy' },
+        { title: 'Брюнетки', slug: 'c:brunette' },
+        { title: 'Волосатые киски', slug: 'c:hairy-pussy' },
+        { title: 'Групповой секс', slug: 'c:group-sex' },
+        { title: 'Домохозяйки', slug: 'c:housewives' },
+        { title: 'Звёзды «взрослого кино»', slug: 'c:pornstar' },
+        { title: 'Зрелые', slug: 'c:mature' },
+        { title: 'Игрушки', slug: 'c:toys' },
+        { title: 'Индианки', slug: 'c:indian' },
+        { title: 'Крошки', slug: 'c:babes' },
+        { title: 'Курение', slug: 'c:smoking' },
+        { title: 'Латинки', slug: 'c:latina' },
+        { title: 'Лучшие для приватов', slug: 'c:best-for-privates' },
+        { title: 'Маленькие сиськи', slug: 'c:small-tits' },
+        { title: 'Молодые 18+', slug: 'c:teens-18' },
+        { title: 'Мускулы', slug: 'c:muscle' },
+        { title: 'Огромные сиськи', slug: 'c:huge-tits' },
+        { title: 'Пышечки', slug: 'c:curvy' },
+        { title: 'Рыжие', slug: 'c:redhead' },
+        { title: 'Светлокожие', slug: 'c:white-girls' },
+        { title: 'Сквирт', slug: 'c:squirt' },
+        { title: 'Средние сиськи', slug: 'c:medium-tits' },
+        { title: 'Старушки', slug: 'c:granny' },
+        { title: 'Студентки', slug: 'c:college-girls' },
+        { title: 'Темнокожие', slug: 'c:ebony' },
+        { title: 'Фетиш', slug: 'c:fetish' },
+        { title: 'Худые', slug: 'c:petite' }
       ],
       hdrs: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json, text/javascript, */*; q=0.01' },
       // vsid из списка -> хост видеосервера: 22 -> live-edge22, -us77 -> live-edge-us77
@@ -2219,8 +2345,12 @@
       loadList: function (params, success, error) {
         var self = this;
         var page = params.page || 1;
-        var tab = params.cat || 'female';
+        var cat = params.cat || '';
+        var tab = 'female', category = '';
+        if (cat.indexOf('c:') === 0) category = cat.slice(2);
+        else if (cat) tab = cat;
         var url = this.baseUrl + '/tools/listing_v3.php?livetab=' + encodeURIComponent(tab) +
+          (category ? '&category=' + encodeURIComponent(category) : '') +
           '&is_mobile=true&limit=' + this.perPage + '&offset=' + (this.perPage * (page - 1));
         if (params.search) url += '&model_search%5Bdisplay_name%5D%5Btext%5D=' + encodeURIComponent(params.search) + '&_online_filter=0';
 
@@ -4765,7 +4895,7 @@
             $('body').addClass('ambience--enable');
             Lampa.Input.edit({
               title: 'Поиск',
-              value: '',
+              value: object.search || Lampa.Storage.get('pisi_last_search', '') || '',
               free: true,
               nosave: true
             }, function (value) {
@@ -4773,6 +4903,7 @@
               Lampa.Controller.toggle('content');
 
               if (value) {
+                Lampa.Storage.set('pisi_last_search', value);
                 Lampa.Activity.push({
                   url: searchItem.sourceKey,
                   sourceKey: searchItem.sourceKey,
