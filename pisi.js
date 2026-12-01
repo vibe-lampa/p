@@ -5448,7 +5448,10 @@
         oncomplite([]);
         return;
       }
-      Api.search(params, oncomplite, function () {
+      Api.search(params, function (items) {
+        decorateSearchItems(items);
+        oncomplite(items);
+      }, function () {
         oncomplite([]);
       });
     },
@@ -5476,10 +5479,80 @@
     onSelect: function (params) {
       Utils.play(params.element);
     },
+    // Старые сборки Lampa вызывают onAppend; в новых он не вызывается (там работает params у элементов, см. decorateSearchItems)
     onAppend: function (card) {
       card.render().addClass('card--collection');
+      var setMenu = function () {
+        card.onMenu = function (target, card_data) {
+          searchMenu(target, card_data || card.data);
+        };
+      };
+      setMenu();
+      setTimeout(setMenu, 0);
     }
   };
+
+  // Пункты нашего раздела в меню лонгтапа: заголовок «Клубничка 18+», чекбокс «Закладки», при необходимости «Удалить из истории»
+  function buildSearchMenuItems(card_data, after) {
+    var items = [
+      { title: 'Клубничка 18+', separator: true },
+      {
+        title: 'Закладки',
+        checkbox: true,
+        checked: isBookmarked(card_data),
+        onCheck: function () {
+          var was = isBookmarked(card_data);
+          Api.bookmark(card_data, !was, function () {
+            Lampa.Noty.show(was ? 'Удалено из закладок' : 'Добавлено в закладки');
+          });
+        }
+      }
+    ];
+    if (card_data.history_uid) {
+      items.push({
+        title: 'Удалить из истории',
+        onSelect: function () {
+          Api.history(card_data, function () {
+            Lampa.Noty.show('Удалено из истории');
+          });
+          if (after) after();
+        }
+      });
+    }
+    return items;
+  }
+
+  // Новая Lampa: стиль карточки и содержимое меню задаются через element.params.
+  // style 'collection' = горизонтальная карточка (как у подборок); emit.onMenu получает массив меню и правится на месте,
+  // поэтому нативный блок «Избранное/Статус» (он пишет в избранное Lampa) заменяем нашим разделом.
+  // Только для результатов поиска Клубнички - остальные карточки Lampa не затрагиваются
+  function decorateSearchItems(groups) {
+    (groups || []).forEach(function (group) {
+      (group && group.results || []).forEach(function (el) {
+        el.params = el.params || {};
+        el.params.style = { name: 'collection' };
+        el.params.emit = {
+          onMenu: function (menu, html, data) {
+            var card_data = data || el;
+            menu.length = 0;
+            buildSearchMenuItems(card_data).forEach(function (it) { menu.push(it); });
+          }
+        };
+      });
+    });
+  }
+
+  // Запасное меню для старых сборок Lampa (через card.onMenu)
+  function searchMenu(target, card_data) {
+    if (!card_data) return;
+    var controller = Lampa.Controller.enabled().name;
+    var back = function () { Lampa.Controller.toggle(controller); };
+    Lampa.Select.show({
+      title: 'Действие',
+      items: buildSearchMenuItems(card_data, back),
+      onBack: back
+    });
+  }
 
 
   function startPlugin() {
