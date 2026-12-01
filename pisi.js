@@ -1825,46 +1825,58 @@
             error('Потоки YouPorn не найдены');
             return;
           }
-          try {
-            var defs = JSON.parse(match[1]);
-            var hlsDef = null;
-            var mp4Def = null;
-            defs.forEach(function (d) {
-              if (d.format === 'hls' && d.videoUrl) hlsDef = d;
-              if (d.format === 'mp4' && d.videoUrl) mp4Def = d;
-            });
+          var defs;
+          try { defs = JSON.parse(match[1]); } catch (e) { error('Ошибка разбора потоков'); return; }
+          var hlsDef = null, mp4Def = null;
+          defs.forEach(function (d) {
+            if (d && d.format === 'hls' && d.videoUrl) hlsDef = d;
+            if (d && d.format === 'mp4' && d.videoUrl) mp4Def = d;
+          });
 
-            var target = (preferMp4() && mp4Def) ? mp4Def : (hlsDef || mp4Def);
-            if (!target) {
-              error('Потоки не найдены');
+          // def -> { '720p': url, ... }
+          var resolveDef = function (def, cb) {
+            var mediaUrl = def.videoUrl.indexOf('http') === 0 ? def.videoUrl : 'https://www.youporn.com' + def.videoUrl;
+            if (!def.remote) { cb({ 'Auto': mediaUrl }); return; }
+            fetchJson(mediaUrl, function (items) {
+              var map = {};
+              if (Array.isArray(items)) {
+                items.forEach(function (it) {
+                  if (it && it.videoUrl) {
+                    var qRaw = it.quality || it.height || 'Auto';
+                    var q = String(qRaw).indexOf('p') === -1 && /^\d+$/.test(String(qRaw)) ? qRaw + 'p' : String(qRaw);
+                    map[q] = it.videoUrl;
+                  }
+                });
+              }
+              cb(map);
+            }, function () { cb({}); }, { 'Referer': element.video, 'Accept': '*/*' });
+          };
+
+          // прямые mp4 с ypncdn часто отвечают 410 (протухшая/чужая подпись), а подписанный HLS живой:
+          // пробуем форматы по очереди и берём первый, который реально отдаёт данные
+          var YP_REF = 'https://www.youporn.com/';
+          var order = preferMp4() ? [mp4Def, hlsDef] : [hlsDef, mp4Def];
+          order = order.filter(function (d) { return !!d; });
+          if (!order.length) { error('Потоки не найдены'); return; }
+          var tried = 0;
+
+          var next = function () {
+            if (tried >= order.length) {
+              error('YouPorn: CDN отклоняет ссылки (410/403) для этого видео');
               return;
             }
-
-            var mediaUrl = target.videoUrl.indexOf('http') === 0 ? target.videoUrl : 'https://www.youporn.com' + target.videoUrl;
-            if (target.remote) {
-              fetchJson(mediaUrl, function (items) {
-                var qualityMap = {};
-                if (Array.isArray(items)) {
-                  items.forEach(function (it) {
-                    if (it && it.videoUrl) {
-                      var qRaw = it.quality || it.height || 'Auto';
-                      var q = String(qRaw).indexOf('p') === -1 && /^\d+$/.test(String(qRaw)) ? qRaw + 'p' : String(qRaw);
-                      qualityMap[q] = it.videoUrl;
-                    }
-                  });
-                }
-                var mainUrl = qualityDefault(qualityMap);
-                if (mainUrl) success(mainUrl, qualityMap);
-                else error('Нет доступных качеств');
-              }, function () {
-                error('Ошибка загрузки потоков');
-              });
-            } else {
-              success(mediaUrl, {});
-            }
-          } catch (e) {
-            error('Ошибка разбора потоков');
-          }
+            var def = order[tried++];
+            resolveDef(def, function (map) {
+              var main = qualityDefault(map);
+              if (!main) { next(); return; }
+              var check = /\.m3u8/i.test(main) ? probeHls : probeMedia;
+              check(main, function (ok) {
+                if (ok) success(main, map, { headers: { 'Referer': YP_REF, 'Origin': 'https://www.youporn.com' } });
+                else next();
+              }, YP_REF);
+            });
+          };
+          next();
         }, function () {
           error('Ошибка загрузки страницы');
         });
