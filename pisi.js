@@ -1014,6 +1014,224 @@
     }
   }
 
+  // ---- Диагностика: консоль Lampa (Настройки -> Другое -> Консоль), буфер window.__pisiLog ----
+  function pdbg(tag, msg) {
+    var line = '[PISI ' + tag + '] ' + msg;
+    try { console.log(line); } catch (e) { }
+    try {
+      var buf = window.__pisiLog = window.__pisiLog || [];
+      buf.push(line);
+      if (buf.length > 300) buf.shift();
+    } catch (e) { }
+  }
+  function pdbgErr(e) {
+    if (e === undefined || e === null) return 'пусто';
+    if (typeof e === 'string') return e.slice(0, 200);
+    var t = '';
+    try {
+      t = 'status=' + (e.status || e.code || '?') + ' text=' + String(e.statusText || e.message || e.error || '') +
+        ' resp=' + String(e.responseText || e.body || '').replace(/\s+/g, ' ').slice(0, 150);
+    } catch (x) { }
+    if (!t) { try { t = JSON.stringify(e).slice(0, 200); } catch (x) { t = String(e); } }
+    return t;
+  }
+  function pdbgHtml(html) {
+    html = String(html || '');
+    var title = (/<title[^>]*>([^<]*)/i.exec(html) || [])[1] || '';
+    return 'len=' + html.length + ' title="' + title.replace(/\s+/g, ' ').trim().slice(0, 80) + '" head=' + html.replace(/\s+/g, ' ').slice(0, 200);
+  }
+  // Быстрый GET без повторов (fetchText делает 3 попытки по 25 с - для перебора адресов это слишком долго)
+  function quickGet(url, headers, ok, fail, timeout) {
+    var params = { dataType: 'text', timeout: timeout || 12000 };
+    var h = {};
+    try { if (Lampa.Platform.is('android') && navigator.userAgent) h['User-Agent'] = navigator.userAgent; } catch (e) { }
+    if (headers) { for (var k in headers) h[k] = headers[k]; }
+    if (Object.keys(h).length) params.headers = h;
+    var req = new Lampa.Reguest();
+    req.native(url, function (res) {
+      if (res && typeof res === 'object') { try { res = JSON.stringify(res); } catch (e) { } }
+      ok(String(res || ''));
+    }, fail, false, params);
+  }
+  function looksBlocked(html) {
+    return /just a moment|cf-browser-verification|challenge-platform|attention required|enable javascript and cookies/i.test(html || '');
+  }
+
+  // Ищем MixDrop-эмбед: iframe с mixdrop/mxdrop, iframe.video-frame, любая ссылка вида .../e/ID, иначе любой iframe
+  function mdFindEmbed(html, base) {
+    html = String(html || '');
+    var iframes = [];
+    var re = /<iframe[^>]*>/gi, m;
+    while ((m = re.exec(html))) {
+      var sm = /\bsrc=['"]([^'"]+)['"]/i.exec(m[0]) || /\bdata-src=['"]([^'"]+)['"]/i.exec(m[0]);
+      if (sm) iframes.push(absUrl(sm[1], base));
+    }
+    var i, pick = '';
+    for (i = 0; i < iframes.length; i++) { if (/mixdrop|mxdrop|mdbekjwqa|m1xdrop/i.test(iframes[i])) { pick = iframes[i]; break; } }
+    if (!pick) {
+      var flat = html.replace(/\\\//g, '/');
+      var lm = /((?:https?:)?\/\/[^"'\s<>\\]*(?:mixdrop|mxdrop|mdbekjwqa|m1xdrop)[^"'\s<>\\]*\/[ef]\/[a-z0-9]+[^"'\s<>\\]*)/i.exec(flat);
+      if (lm) pick = absUrl(lm[1], base);
+    }
+    if (!pick && iframes.length) pick = iframes[0];
+    return { embed: pick, iframes: iframes };
+  }
+
+  // распаковка eval(function(p,a,c,k,e,d){...}('...',a,c,'...'.split('|'),0,{}))
+  function mdUnpack(src) {
+    var out = '';
+    var re = /\}\(\s*(['"])((?:\\[\s\S]|(?!\1)[^\\])*)\1\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(['"])((?:\\[\s\S]|(?!\5)[^\\])*)\5\s*\.split\(\s*['"]\|['"]\s*\)/g;
+    var m;
+    while ((m = re.exec(src))) {
+      var p = m[2].replace(/\\(['"\\])/g, '$1');
+      var a = parseInt(m[3], 10), c = parseInt(m[4], 10), k = m[6].split('|');
+      var enc = function (n) {
+        return (n < a ? '' : enc(parseInt(n / a, 10))) + ((n = n % a) > 35 ? String.fromCharCode(n + 29) : n.toString(36));
+      };
+      var rep = function (word) { return function () { return word; }; };
+      while (c--) {
+        if (k[c]) p = p.replace(new RegExp('\\b' + enc(c) + '\\b', 'g'), rep(k[c]));
+      }
+      out += p + '\n';
+    }
+    return out;
+  }
+
+  // Что есть в странице эмбеда, если ссылка не нашлась: ключи MDCore, места eval/split/wurl, хвост страницы
+  function mdDiag(h) {
+    var idx = function (w) { return h.indexOf(w); };
+    pdbg('MD', 'diag: eval=' + idx('eval(') + ' split=' + idx('.split(') + ' wurl=' + idx('wurl') + ' mp4=' + idx('.mp4') + ' MDCore=' + idx('MDCore') + ' /script=' + h.lastIndexOf('</script>') + ' len=' + h.length);
+    var keys = [], kr = /MDCore\.(\w+)\s*=\s*(["'])([^"']{0,70})/g, km;
+    while ((km = kr.exec(h)) && keys.length < 12) keys.push(km[1] + '=' + km[3]);
+    pdbg('MD', 'MDCore ключи: ' + (keys.join(' ; ') || 'нет'));
+    var at = idx('MDCore');
+    if (at >= 0) pdbg('MD', 'вокруг MDCore: ' + h.slice(Math.max(0, at - 80), at + 220).replace(/\s+/g, ' '));
+    var ev = idx('eval(');
+    if (ev >= 0) pdbg('MD', 'вокруг eval: ' + h.slice(Math.max(0, ev - 40), ev + 160).replace(/\s+/g, ' '));
+    pdbg('MD', 'хвост страницы: ' + h.slice(-200).replace(/\s+/g, ' '));
+  }
+
+  // Достаём прямую ссылку из страницы эмбеда: {url} или {why, dead}
+  function mdParse(ehtml) {
+    ehtml = String(ehtml || '');
+    if (!ehtml) return { why: 'пустой ответ' };
+    var unpacked = '';
+    try { unpacked = mdUnpack(ehtml); } catch (e) { pdbg('MD', 'unpack EXC ' + String(e)); }
+    var text = unpacked + '\n' + ehtml;
+    pdbg('MD', 'packed=' + (/eval\(function\(p,a,c,k,e,d\)/.test(ehtml) ? 'да' : 'нет') + ' unpacked=' + unpacked.length + ' MDCore=' + (/MDCore/.test(text) ? 'да' : 'нет'));
+    if (unpacked) pdbg('MD', 'unpacked: ' + unpacked.replace(/\s+/g, ' ').slice(0, 900));
+    var good = function (v) { v = String(v || '').replace(/\\\//g, '/').trim(); return v.length > 8 && /[\/.]/.test(v) ? v : ''; };
+    var all = [], ar = /\b(wurl|furl|vurl|surl)\s*=\s*(["'])([^"']*)\2/g, am, seen = [];
+    while ((am = ar.exec(text))) {
+      seen.push(am[1] + '=' + encodeURIComponent(am[3]).slice(0, 200));
+      if (good(am[3])) all.push(good(am[3]));
+    }
+    if (seen.length) pdbg('MD', 'присваивания: ' + seen.join(' ; '));
+    var mr = /["']((?:https?:)?\\?\/\\?\/[^"'\s]+\.(?:mp4|m3u8)[^"'\s]*)["']/ig, mm;
+    while ((mm = mr.exec(text))) { if (good(mm[1]) && all.indexOf(good(mm[1])) < 0) all.push(good(mm[1])); }
+    // другие MDCore-переменные (вдруг подпись лежит отдельно)
+    var other = [], orx = /MDCore\.(\w+)\s*=\s*(?:"([^"]{0,120})"|'([^']{0,120})'|([^;]{0,60});)/g, om;
+    while ((om = orx.exec(unpacked)) && other.length < 20) {
+      if (!/^(?:wurl|furl|vurl|surl|sublangs)$/.test(om[1])) other.push(om[1] + '=' + encodeURIComponent(om[2] || om[3] || om[4] || '').slice(0, 100));
+    }
+    if (other.length) pdbg('MD', 'прочие MDCore: ' + other.join(' ; '));
+    // подписанная ссылка (с query: ?s=..&e=..) важнее голой
+    var found = '';
+    for (var q = 0; q < all.length; q++) { if (/\?[^\s]+=/.test(all[q])) { found = all[q]; break; } }
+    if (!found && all.length) found = all[0];
+    if (found && !/\?[^\s]+=/.test(found)) pdbg('MD', 'ВНИМАНИЕ: ссылка без подписи (нет ?s=..&e=..), сервер может ответить 403: ' + encodeURIComponent(found).slice(0, 160));
+    if (found) {
+      var url = found;
+      if (url.indexOf('//') === 0) url = 'https:' + url;
+      return { url: url };
+    }
+    if (seen.length) { mdDiag(ehtml); return { why: 'MixDrop отдал пустую ссылку (' + seen.join(' ; ') + ')' }; }
+    if (/can'?t find the file|file not found|has been removed|has been deleted|does not exist|copyright/i.test(ehtml)) return { why: 'файл удалён на MixDrop', dead: true };
+    if (looksBlocked(ehtml)) return { why: 'защита Cloudflare (len=' + ehtml.length + ')' };
+    if (unpacked) pdbg('MD', 'unpacked head: ' + unpacked.replace(/\s+/g, ' ').slice(0, 300));
+    mdDiag(ehtml);
+    return { why: 'в странице нет ссылки на видео (len=' + ehtml.length + (ehtml.length === 78000 ? ', ответ обрезан?' : '') + ')' };
+  }
+
+  // MixDrop-эмбед: перебираем исходный адрес, вариант /e/, запасные домены и воркер-прокси; всё пишем в консоль
+  var MD_MIRRORS = ['mixdrop.ag', 'mixdrop.co', 'mixdrop.to', 'mxdrop.click'];
+  var MD_UA = 'Mozilla/5.0 (Linux; Android 12; Pixel 6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
+  function mixdropResolve(embed, referer, success, error) {
+    embed = String(embed || '').replace(/&amp;/g, '&');
+    if (embed.indexOf('//') === 0) embed = 'https:' + embed;
+    var pm = /^(https?:\/\/)([^\/?#]+)([^?#]*)(.*)$/i.exec(embed);
+    var path = pm ? (pm[3] || '/').replace(/^\/f\//, '/e/') : '', tail = pm ? (pm[4] || '') : '';
+    var main = pm ? pm[1] + pm[2] + path + tail : embed;
+    // Подпись ссылки (?s=..&e=..) может быть привязана к IP запросившего, поэтому сначала ходим напрямую с телефона.
+    // MixDrop не отдаёт скрипт со ссылкой клиенту с UA приложения (wv/lampa_client), пробуем обычный браузерный UA
+    var cands = [
+      { u: main, ref: referer, ua: MD_UA, note: 'браузерный UA, с Referer' },
+      { u: main, ref: '', ua: MD_UA, note: 'браузерный UA, без Referer' },
+      { u: main, ref: referer, ua: '', note: 'UA приложения, с Referer' },
+      { u: CORS_PROXY + encodeURIComponent(main), ref: '', ua: '', note: 'через прокси', proxy: true }
+    ];
+    if (pm) MD_MIRRORS.forEach(function (h) { if (pm[2].toLowerCase() !== h) cands.push({ u: pm[1] + h + path + tail, ref: referer, ua: MD_UA, note: 'зеркало' }); });
+    pdbg('MD', 'embed=' + embed + ' referer=' + referer + ' кандидатов=' + cands.length);
+
+    var reasons = [], i = 0, fallback = null;
+    var finish = function (url, headers) { success(url, {}, { headers: headers }); };
+    var next = function () {
+      if (i >= cands.length) {
+        if (fallback) {
+          pdbg('MD', 'проверенной ссылки нет, отдаю непроверенную (' + fallback.note + ')');
+          finish(fallback.url, fallback.headers);
+          return;
+        }
+        pdbg('MD', 'ВСЕ попытки неудачны: ' + reasons.join(' | '));
+        error('MixDrop: ' + (reasons[0] || 'нет ответа') + (reasons.length > 1 ? ' (+' + (reasons.length - 1) + ', см. консоль)' : ''));
+        return;
+      }
+      var c = cands[i++];
+      pdbg('MD', 'попытка ' + i + '/' + cands.length + ' (' + c.note + ') ' + c.u);
+      var hdr = {};
+      if (c.ref) hdr['Referer'] = c.ref;
+      if (c.ua) hdr['User-Agent'] = c.ua;
+      quickGet(c.u, hdr, function (html) {
+        pdbg('MD', 'ответ ' + pdbgHtml(html));
+        var r = mdParse(html);
+        if (!r.url) {
+          reasons.push(c.note + ': ' + r.why);
+          pdbg('MD', 'нет ссылки: ' + r.why);
+          next();
+          return;
+        }
+        var host = /^(https?:\/\/[^\/]+)/i.exec(main);
+        var origin = host ? host[1] : 'https://mxdrop.click';
+        var play = { 'Referer': origin + '/', 'Origin': origin };
+        if (c.ua) play['User-Agent'] = c.ua;
+        pdbg('MD', 'ссылка получена (' + c.note + ') len=' + r.url.length + ' wurl=' + encodeURIComponent(r.url).slice(0, 220));
+        // проверяем ссылку с самого телефона (2 байта через Range): 401/403/404 - берём следующий вариант
+        var ph = { 'Range': 'bytes=0-1' };
+        for (var k in play) ph[k] = play[k];
+        quickGet(r.url, ph, function (body) {
+          pdbg('MD', 'проверка ссылки: OK, ' + String(body || '').length + ' симв. -> отдаю плееру (' + c.note + ')');
+          finish(r.url, play);
+        }, function (e) {
+          var t = pdbgErr(e);
+          pdbg('MD', 'проверка ссылки: ' + t);
+          if (/\b(401|403|404|410)\b/.test(t)) {
+            reasons.push(c.note + ': CDN отклонил ссылку (' + t.slice(0, 60) + ')');
+            if (!fallback) fallback = { url: r.url, headers: play, note: c.note };
+            next();
+          } else {
+            pdbg('MD', 'проверка неоднозначна, отдаю плееру');
+            finish(r.url, play);
+          }
+        }, 8000);
+      }, function (e) {
+        reasons.push(c.note + ', сеть: ' + pdbgErr(e));
+        pdbg('MD', 'ОШИБКА запроса: ' + pdbgErr(e));
+        next();
+      }, 10000);
+    };
+    next();
+  }
+
   // ============================================
   // ПАРСЕРЫ САЙТОВ (ПРЯМАЯ РАБОТА ИЗ ЛАМПЫ)
   // ============================================
@@ -2743,6 +2961,349 @@
         }, function () {
           error('Ошибка получения стрима Stripchat');
         }, { 'Accept': '*/*' });
+      }
+    },
+
+    // PrivateShow.cam - архив записей веб-камер. Страница видео содержит iframe MixDrop (mxdrop),
+    // в нём упакованный скрипт (p,a,c,k,e,d) с прямой ссылкой MDCore.wurl на mp4
+    privateshow: {
+      name: 'PrivateShow · записи',
+      baseUrl: 'https://privateshow.cam',
+      categories: [
+        { title: 'Все', slug: '' },
+        { title: 'Девушки', slug: 'cat/female' },
+        { title: 'Пары', slug: 'cat/couple' }
+      ],
+      _pg: {},
+      buildUrl: function (params) {
+        var base = 'https://privateshow.cam/';
+        if (params.search) {
+          return base + 'search/' + encodeURIComponent(String(params.search).trim().replace(/\s+/g, '_')) + '/';
+        }
+        return base + (params.cat ? params.cat.replace(/^\/+|\/+$/g, '') + '/' : '');
+      },
+      // Шаблон ссылки на страницу N берём из блока .pagination самой страницы (формат ссылок в HAR не попал)
+      pageUrl: function (doc, firstUrl, page) {
+        var links = doc.querySelectorAll('.pagination a[href]');
+        var tpl = null;
+        for (var i = 0; i < links.length; i++) {
+          var txt = (links[i].textContent || '').trim();
+          if (!/^\d+$/.test(txt)) continue;
+          var href = absUrl(links[i].getAttribute('href'), 'https://privateshow.cam/');
+          if (txt === String(page)) return href;
+          var m = /(\d+)(?!.*\d)/.exec(href);
+          if (m && m[1] === txt) {
+            tpl = { pre: href.slice(0, m.index), post: href.slice(m.index + m[1].length) };
+          }
+        }
+        return tpl ? tpl.pre + page + tpl.post : '';
+      },
+      parseList: function (html) {
+        var doc = new DOMParser().parseFromString(html, 'text/html');
+        var BASE = 'https://privateshow.cam/';
+        var list = [], seen = {};
+        var items = doc.querySelectorAll('.thumb:not(.model)');
+        var nodes = [];
+        for (var i = 0; i < items.length; i++) nodes.push(items[i]);
+        if (!nodes.length) {
+          var anchors = doc.querySelectorAll('a[href*="/video/"]');
+          for (var j = 0; j < anchors.length; j++) nodes.push(anchors[j].parentNode || anchors[j]);
+        }
+        nodes.forEach(function (item) {
+          var link = item.querySelector ? item.querySelector('a[href*="/video/"]') : null;
+          if (!link && item.getAttribute && /\/video\//.test(item.getAttribute('href') || '')) link = item;
+          if (!link) return;
+          var href = absUrl(link.getAttribute('href') || '', BASE);
+          if (!href || seen[href]) return;
+          var img = item.querySelector('img');
+          var pic = '';
+          if (img) {
+            pic = img.getAttribute('data-src') || img.getAttribute('data-original') || img.getAttribute('src') || '';
+            if (/^data:/i.test(pic)) pic = img.getAttribute('data-src') || '';
+          }
+          if (!pic) return;
+          var tEl = item.querySelector('.thumb-title a, .thumb-title');
+          var title = (tEl && tEl.textContent.trim()) || link.getAttribute('title') || (img && img.getAttribute('alt')) || 'Видео';
+          var dEl = item.querySelector('.dur, .duration, .time, .thumb-time');
+          var dm = /(?:^|\D)(\d{1,2}:\d{2}(?::\d{2})?)(?!\d)/.exec(dEl ? dEl.textContent : String(item.innerHTML || '').replace(/<[^>]*>/g, ' '));
+          seen[href] = true;
+          list.push({
+            name: title.replace(/\s+/g, ' ').trim(),
+            picture: absUrl(pic, BASE),
+            video: href,
+            time: dm ? dm[1] : '',
+            needParse: true,
+            source: 'privateshow',
+            bookmark: {}
+          });
+        });
+        return { list: list, doc: doc };
+      },
+      loadList: function (params, success, error) {
+        var self = this;
+        var page = parseInt(params.page, 10) || 1;
+        var firstUrl = this.buildUrl(params);
+        var show = function (html) {
+          try { wrapList(self.parseList(html).list, params, success, error); } catch (e) { error(); }
+        };
+        if (page <= 1) { fetchText(firstUrl, show, error); return; }
+        fetchText(firstUrl, function (html0) {
+          var url = '';
+          try { url = self.pageUrl(self.parseList(html0).doc, firstUrl, page); } catch (e) { }
+          if (!url) { error(); return; }
+          fetchText(url, show, error);
+        }, error);
+      },
+      getVideoUrl: function (element, success, error) {
+        var BASE = 'https://privateshow.cam/';
+        fetchText(element.video, function (html) {
+          var f = mdFindEmbed(html, BASE);
+          if (!f.embed) {
+            error(looksBlocked(html) ? 'PrivateShow: защита Cloudflare' : 'PrivateShow: плеер на странице не найден (len=' + html.length + ')');
+            return;
+          }
+          mixdropResolve(f.embed, BASE, success, error);
+        }, function (e) {
+          error('PrivateShow: страница не загрузилась (' + pdbgErr(e).slice(0, 80) + ')');
+        });
+      }
+    },
+
+    // Archivebate - архив записей камер. Списки грузит Livewire (GET страницы -> POST /livewire/message/<имя> с wire:init),
+    // видео - iframe MixDrop на странице /watch/ID
+    archivebate: {
+      name: 'Archivebate · записи',
+      baseUrl: 'https://archivebate.com',
+      sorts: [
+        { title: 'Новое', value: 'recent' },
+        { title: 'Популярное', value: 'popular' }
+      ],
+      categories: [
+        { title: 'Все', slug: '' },
+        { title: 'Chaturbate', slug: 'platform/' + btoa('chaturbate') },
+        { title: 'Stripchat', slug: 'platform/' + btoa('stripchat') },
+        { title: 'BongaCams', slug: 'platform/' + btoa('bongacams') },
+        { title: 'Cam4', slug: 'platform/' + btoa('cam4') },
+        { title: 'CamSoda', slug: 'platform/' + btoa('camsoda') },
+        { title: 'MyFreeCams', slug: 'platform/' + btoa('myfreecams') },
+        { title: 'Instagram', slug: 'platform/' + btoa('instagram') }
+      ],
+      buildUrl: function (params) {
+        var q = [];
+        if (params.sort === 'popular') q.push('filter=popular');
+        if ((params.page || 1) > 1) q.push('page=' + params.page);
+        return 'https://archivebate.com/' + (params.cat || '') + (q.length ? '?' + q.join('&') : '');
+      },
+      parseCards: function (html) {
+        var BASE = 'https://archivebate.com/';
+        var doc = new DOMParser().parseFromString(html, 'text/html');
+        var items = doc.querySelectorAll('.video_item');
+        var list = [], seen = {};
+        for (var i = 0; i < items.length; i++) {
+          var item = items[i];
+          var link = item.querySelector('a[href*="/watch/"]');
+          if (!link) continue;
+          var href = absUrl(link.getAttribute('href'), BASE);
+          if (seen[href]) continue;
+          var vid = item.querySelector('video');
+          var srcEl = item.querySelector('video source');
+          var pic = vid ? (vid.getAttribute('poster') || '') : '';
+          if (!pic) { var im = item.querySelector('img[src*="thumb"], img[data-src]'); pic = im ? (im.getAttribute('data-src') || im.getAttribute('src') || '') : ''; }
+          if (!pic) continue;
+          var user = item.querySelector('a[href*="/profile/"]');
+          var meta = item.querySelector('.info p');
+          var durEl = item.querySelector('.duration');
+          var dm = /(\d{1,2}:\d{2}(?::\d{2})?)/.exec(durEl ? durEl.textContent : '');
+          var name = (user ? user.textContent.trim() : 'Видео');
+          if (meta) name += ' · ' + meta.textContent.replace(/\s+/g, ' ').trim();
+          seen[href] = true;
+          var card = {
+            name: name,
+            picture: absUrl(pic, BASE),
+            video: href,
+            time: dm ? dm[1] : '',
+            needParse: true,
+            source: 'archivebate',
+            bookmark: {}
+          };
+          var pv = srcEl ? srcEl.getAttribute('src') : '';
+          if (pv) card.preview = absUrl(pv, BASE);
+          list.push(card);
+        }
+        return list;
+      },
+      // Карточки страницы: сразу из HTML, иначе вызываем Livewire-метод из wire:init (на странице профиля их два - берём тот, что про видео)
+      // Livewire проверяет CSRF по сессии, поэтому cookie из GET нужно вернуть в POST (нативный запрос сам их не хранит)
+      cookiesFrom: function (h) {
+        var jar = {}, order = [];
+        var push = function (v) {
+          if (v === null || v === undefined) return;
+          if (Array.isArray(v)) { v.forEach(push); return; }
+          String(v).split(/,(?=\s*[^;,\s]+=)/).forEach(function (c) {
+            var kv = c.split(';')[0].trim();
+            var i = kv.indexOf('=');
+            if (i > 0) { var n = kv.slice(0, i); if (!(n in jar)) order.push(n); jar[n] = kv.slice(i + 1); }
+          });
+        };
+        if (Array.isArray(h)) h.forEach(function (x) { if (x && /^set-cookie2?$/i.test(x.name || x.key || '')) push(x.value); });
+        else if (h && typeof h === 'object') Object.keys(h).forEach(function (k) { if (/^set-cookie2?$/i.test(k)) push(h[k]); });
+        return order.map(function (n) { return n + '=' + jar[n]; }).join('; ');
+      },
+      pageWithCookies: function (url, done, error) {
+        var self = this;
+        var hdr = {};
+        try { if (Lampa.Platform.is('android') && navigator.userAgent) hdr['User-Agent'] = navigator.userAgent; } catch (e) { }
+        var fallback = function (why) {
+          fetchText(url, function (html) {
+            done(String(html || ''), '');
+          }, function (e) { error(e); });
+        };
+        var req = new Lampa.Reguest();
+        req.native(url, function (res) {
+          var body = res, cookie = '', kind = typeof res;
+          if (typeof res === 'string' && /^\s*\{\s*"(?:headers|body|status)"/.test(res.slice(0, 40))) {
+            try { res = JSON.parse(res); kind += '->json'; } catch (e) { }
+          }
+          if (res && typeof res === 'object' && res.body !== undefined) {
+            body = res.body;
+            cookie = self.cookiesFrom(res.headers);
+          }
+          if (body && typeof body === 'object') { try { body = JSON.stringify(body); } catch (e) { } }
+          body = String(body || '');
+          if (!body || looksBlocked(body)) { fallback(!body ? 'пустой ответ' : 'Cloudflare'); return; }
+          done(body, cookie);
+        }, function (e) {
+          fallback(pdbgErr(e).slice(0, 60));
+        }, false, { dataType: 'text', timeout: 25000, returnHeaders: true, headers: hdr });
+      },
+      getCards: function (url, success, error) {
+        var self = this;
+        self.pageWithCookies(url, function (html, cookie) {
+          var ready = self.parseCards(html);
+          if (ready.length) { success(ready); return; }
+          var csrf = (/<meta name="csrf-token" content="([^"]+)"/.exec(html) || [])[1];
+          var re = /wire:initial-data="([^"]+)"[^>]*wire:init="([^"]+)"/g, m, pick = null;
+          while ((m = re.exec(html))) {
+            if (!pick || /video/i.test(m[2])) pick = m;
+            if (/video/i.test(m[2])) break;
+          }
+          if (!csrf || !pick) { error(); return; }
+          var init;
+          try {
+            init = JSON.parse(pick[1].replace(/&quot;/g, '"').replace(/&#039;/g, "'").replace(/&amp;/g, '&'));
+          } catch (e) { error(); return; }
+          var body = {
+            fingerprint: init.fingerprint,
+            serverMemo: init.serverMemo,
+            updates: [{ type: 'callMethod', payload: { id: Math.random().toString(36).slice(2, 7), method: pick[2], params: [] } }]
+          };
+          var post = {
+            dataType: 'text',
+            timeout: 25000,
+            headers: {
+              'Content-Type': 'application/json',
+              'X-CSRF-TOKEN': csrf,
+              'X-Livewire': 'true',
+              'Referer': url,
+              'Accept': 'application/json'
+            }
+          };
+          if (cookie) post.headers['Cookie'] = cookie;
+          var req = new Lampa.Reguest();
+          req.native('https://archivebate.com/livewire/message/' + init.fingerprint.name, function (res) {
+            try {
+              var j = typeof res === 'string' ? JSON.parse(res) : res;
+              var cards = self.parseCards((j && j.effects && j.effects.html) || '');
+              success(cards);
+            } catch (e) { error(); }
+          }, function (e) { error(e); }, JSON.stringify(body), post);
+        }, error);
+      },
+      loadList: function (params, success, error) {
+        var self = this;
+        var finish = function (list) { wrapList(list, params, success, error); };
+        if (params.search) {
+          // поиск сайта ищет моделей: /api/v1/search?query=... -> [{username, platform, gender}], видео - на странице профиля
+          var q = String(params.search).trim();
+          if (q.length < 3) { error(); return; }
+          fetchJson('https://archivebate.com/api/v1/search?query=' + encodeURIComponent(q), function (json) {
+            var raw = json && json.data ? json.data : [];
+            var users = Array.isArray(raw) ? raw : Object.keys(raw).map(function (k) { return raw[k]; });
+            users = users.filter(function (u) { return u && u.username; });
+            users.sort(function (x, y) {
+              return (String(y.username).toLowerCase() === q.toLowerCase() ? 1 : 0) - (String(x.username).toLowerCase() === q.toLowerCase() ? 1 : 0);
+            });
+            users = users.slice(0, 3);
+            if (!users.length) { error(); return; }
+            var left = users.length, merged = [], seen = {};
+            var one = function (list) {
+              (list || []).forEach(function (c) { if (!seen[c.video]) { seen[c.video] = true; merged.push(c); } });
+              if (--left === 0) finish(merged);
+            };
+            users.forEach(function (u) {
+              self.getCards('https://archivebate.com/profile/' + encodeURIComponent(u.username), one, function () { one([]); });
+            });
+          }, error, { 'Accept': 'application/json' });
+          return;
+        }
+        this.getCards(this.buildUrl(params), finish, function (e) { error(e); });
+      },
+      // Страницу видео пробуем по очереди: напрямую -> через воркер-прокси -> стандартным fetchText (он умеет обходить 103).
+      // Каждый шаг пишется в консоль с кодом ошибки и началом ответа
+      getVideoUrl: function (element, success, error) {
+        var BASE = 'https://archivebate.com/';
+        var url = element.video;
+        var reasons = [];
+
+        var useHtml = function (html, via) {
+          if (!html) { reasons.push(via + ': пустой ответ'); return false; }
+          if (looksBlocked(html)) { reasons.push(via + ': Cloudflare'); return false; }
+          var f = mdFindEmbed(html, BASE);
+          if (!f.embed) {
+            var wires = [], wr = /wire:init="([^"]+)"/g, wm;
+            while ((wm = wr.exec(html))) wires.push(wm[1]);
+            reasons.push(via + ': плеер не найден (len=' + html.length + ')');
+            return false;
+          }
+          mixdropResolve(f.embed, BASE, success, error);
+          return true;
+        };
+
+        var steps = [
+          function (nextStep) {
+            quickGet(url, { 'Referer': BASE, 'Accept': 'text/html,application/xhtml+xml' }, function (html) {
+              if (!useHtml(html, 'прямо')) nextStep();
+            }, function (e) {
+              reasons.push('прямо: ' + pdbgErr(e).slice(0, 70));
+              nextStep();
+            }, 15000);
+          },
+          function (nextStep) {
+            quickGet(CORS_PROXY + encodeURIComponent(url), {}, function (html) {
+              if (!useHtml(html, 'прокси')) nextStep();
+            }, function (e) {
+              reasons.push('прокси: ' + pdbgErr(e).slice(0, 70));
+              nextStep();
+            }, 20000);
+          },
+          function (nextStep) {
+            fetchText(url, function (html) {
+              if (!useHtml(html, 'fetchText')) nextStep();
+            }, function (e) {
+              reasons.push('fetchText: ' + pdbgErr(e).slice(0, 70));
+              nextStep();
+            }, { 'Referer': BASE });
+          }
+        ];
+        var si = 0;
+        var run = function () {
+          if (si >= steps.length) {
+            error('Archivebate: ' + reasons.join(' | ').slice(0, 170));
+            return;
+          }
+          steps[si++](run);
+        };
+        run();
       }
     },
 
@@ -5001,13 +5562,21 @@
       });
     }
 
-    allKeys.forEach(function (key) {
+    allKeys.forEach(function (key, idx) {
       if (!used[key]) {
         used[key] = true;
-        config.push({
+        var item = {
           key: key,
           enabled: Lampa.Storage.field('pisi_src_' + key) !== false
-        });
+        };
+        // новый источник встаёт на своё место из списка по умолчанию (после ближайшего предыдущего), а не в конец
+        var at = -1;
+        if (Array.isArray(saved) && saved.length) {
+          for (var p = idx - 1; p >= 0 && at < 0; p--) {
+            for (var q = 0; q < config.length; q++) { if (config[q].key === allKeys[p]) { at = q + 1; break; } }
+          }
+        }
+        if (at >= 0) config.splice(at, 0, item); else config.push(item);
       }
     });
 
