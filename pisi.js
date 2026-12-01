@@ -787,6 +787,32 @@
     return n >= 2 && n <= 6 ? n : 0;
   }
 
+  // Метка источника на карточке (закладки и история): откуда видео или комната
+  function addSourceBadge(card, element) {
+    try {
+      var src = Sources[element && element.source];
+      if (!src) return;
+      if (typeof document !== 'undefined' && document.head && !document.getElementById('pisi-badge-style')) {
+        var st = document.createElement('style');
+        st.id = 'pisi-badge-style';
+        st.textContent = '.pisi-src-badge{position:absolute;left:0.4em;top:0.4em;max-width:90%;padding:0.2em 0.55em;border-radius:0.4em;' +
+          'background:rgba(0,0,0,0.7);color:#fff;font-size:0.75em;line-height:1.3;white-space:nowrap;overflow:hidden;' +
+          'text-overflow:ellipsis;pointer-events:none;z-index:3;}';
+        document.head.appendChild(st);
+      }
+      var label = String(src.name).replace(/\s*\([^)]*\)\s*$/, '');
+      var el = card && card.render ? card.render() : card;
+      if (!el) return;
+      var put = function () {
+        var $view = $(el).find('.card__view').first();
+        if (!$view.length) return false;
+        if (!$view.find('.pisi-src-badge').length) $view.append($('<div class="pisi-src-badge"></div>').text(label));
+        return true;
+      };
+      if (!put()) setTimeout(put, 150);
+    } catch (e) { }
+  }
+
   function ensureGridStyles() {
     if (typeof document === 'undefined' || !document.head || document.getElementById('pisi-grid-style')) return;
     var css = '';
@@ -2505,30 +2531,83 @@
           });
         }, viaHtml, this.hdrs);
       },
+      // Ищет комнату по нику и возвращает её ТЕКУЩИЙ видеосервер (live-edgeNN / live-edge-usNN).
+      // Хост в сохранённой ссылке (закладки, история) устаревает: комната переезжает на другой сервер и старый даёт 404
+      findHost: function (user, cb) {
+        var self = this;
+        var tabs = ['female', 'male', 'couples', 'trans'], i = 0;
+        var low = String(user).toLowerCase();
+        (function next() {
+          if (i >= tabs.length) { cb(''); return; }
+          var url = self.baseUrl + '/tools/listing_v3.php?livetab=' + tabs[i++] +
+            '&is_mobile=true&limit=36&offset=0&model_search%5Bdisplay_name%5D%5Btext%5D=' + encodeURIComponent(user) + '&_online_filter=0';
+          fetchJson(url, function (json) {
+            var models = json && (json.models || (json.data && json.data.models)) || [];
+            for (var k = 0; k < models.length; k++) {
+              var m = models[k];
+              if (m && String(m.username).toLowerCase() === low) {
+                var host = self.edgeHost(m);
+                if (host) { cb(host); return; }
+              }
+            }
+            next();
+          }, next, self.hdrs);
+        })();
+      },
       getVideoUrl: function (element, success, error) {
         var self = this;
+        var offline = 'Стрим оффлайн или приватный';
+        var user = element.username || '';
+        if (!user) {
+          var um = /stream_([^\/]+)\/playlist/.exec(element.video || '');
+          if (um) user = um[1];
+        }
         var master = element.video;
         if (!/^https?:\/\//i.test(master || '')) {
-          if (!element.username || !element.esid) { error('Нет данных стрима'); return; }
-          master = self.hlsUrl(element.esid, element.username);
+          if (!user || !element.esid) { error('Нет данных стрима'); return; }
+          master = self.hlsUrl(element.esid, user);
         }
-        // Проверяем мастер-плейлист (оффлайн/приват -> ошибка) и достаём варианты качества
-        fetchText(master, function (txt) {
-          if (!txt || txt.indexOf('#EXTM3U') === -1) { error('Стрим оффлайн или приватный'); return; }
-          var q = { 'Авто': master };
-          var lines = txt.split(/\r?\n/);
-          for (var i = 0; i < lines.length; i++) {
-            if (lines[i].indexOf('#EXT-X-STREAM-INF') !== 0) continue;
-            var res = /RESOLUTION=(\d+)x(\d+)/.exec(lines[i]);
-            var uri = lines[i + 1] ? lines[i + 1].trim() : '';
-            if (!uri || uri.charAt(0) === '#') continue;
-            var abs = /^https?:\/\//i.test(uri) ? uri : master.replace(/[^\/]*$/, '') + uri;
-            q[res ? Math.min(res[1], res[2]) + 'p' : 'HLS ' + (i + 1)] = abs;
-          }
-          success(master, q);
-        }, function () {
-          error('Ошибка получения стрима BongaCams');
-        }, { 'Accept': '*/*' });
+
+        // Проверяем мастер-плейлист (оффлайн/приват -> onfail) и достаём варианты качества
+        var playMaster = function (url, onfail) {
+          fetchText(url, function (txt) {
+            if (!txt || txt.indexOf('#EXTM3U') === -1) { onfail(); return; }
+            var q = { 'Авто': url };
+            var lines = txt.split(/\r?\n/);
+            for (var i = 0; i < lines.length; i++) {
+              if (lines[i].indexOf('#EXT-X-STREAM-INF') !== 0) continue;
+              var res = /RESOLUTION=(\d+)x(\d+)/.exec(lines[i]);
+              var uri = lines[i + 1] ? lines[i + 1].trim() : '';
+              if (!uri || uri.charAt(0) === '#') continue;
+              var abs = /^https?:\/\//i.test(uri) ? uri : url.replace(/[^\/]*$/, '') + uri;
+              q[res ? Math.min(res[1], res[2]) + 'p' : 'HLS ' + (i + 1)] = abs;
+            }
+            success(url, q);
+          }, onfail, { 'Accept': '*/*' });
+        };
+        var fail = function () { error(offline); };
+
+        if (!user) { playMaster(master, fail); return; }
+
+        // сохранённая запись (закладки/история): хост почти наверняка устарел - сначала узнаём актуальный
+        var saved = !!((element.bookmark && element.bookmark.uid) || element.history_uid);
+        if (saved) {
+          self.findHost(user, function (host) {
+            var fresh = host ? self.hlsUrl(host, user) : '';
+            if (fresh) playMaster(fresh, function () { playMaster(master, fail); });
+            else playMaster(master, fail);
+          });
+          return;
+        }
+
+        // свежая карточка из списка: хост актуален, поиск только если он не ответил
+        playMaster(master, function () {
+          self.findHost(user, function (host) {
+            var fresh = host ? self.hlsUrl(host, user) : '';
+            if (fresh && fresh !== master) playMaster(fresh, fail);
+            else fail();
+          });
+        });
       }
     },
 
@@ -5268,6 +5347,7 @@
 
     comp.cardRender = function (obj, element, card) {
       attachImageRetry(card, element);
+      if (object.sourceKey === 'bookmarks' || object.sourceKey === 'history') addSourceBadge(card, element);
       card.onMenu = function (target, card_data) {
         return Utils.menu(target, card_data);
       };
