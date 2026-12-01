@@ -3694,6 +3694,22 @@
         if (depth > 3) { fail('Слишком много редиректов плеера'); return; }
         fetchText(url, function (html) {
           html = html || '';
+          // DoodStream (playmata.com и др. зеркала): /pass_md5/<hash>/<token> -> база + 10 случайных символов + ?token&expiry
+          var pm = /\/pass_md5\/[^'"\s)]+/.exec(html);
+          if (pm) {
+            var origin = /^(https?:\/\/[^\/]+)/i.exec(url)[1];
+            var dtoken = pm[0].split('/').pop();
+            fetchText(origin + pm[0], function (base) {
+              base = String(base || '').trim();
+              if (base === 'RELOAD') { self.resolveEmbed(url, depth + 1, ok, fail); return; }
+              if (!/^https?:\/\//i.test(base)) { fail('Dood: пустой ответ pass_md5'); return; }
+              var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789', rnd = '';
+              for (var i = 0; i < 10; i++) rnd += chars.charAt(Math.floor(Math.random() * chars.length));
+              ok({ fallback: [{ file: base + rnd + '?token=' + dtoken + '&expiry=' + Date.now(), type: 'mp4' }], playHeaders: { 'Referer': origin + '/', 'Origin': origin } });
+            }, function () { fail('Dood: не получен pass_md5'); },
+            { 'Accept': '*/*', 'Referer': url, 'X-Requested-With': 'XMLHttpRequest' });
+            return;
+          }
           var m = /<script[^>]*type="application\/json"[^>]*>\s*(\[[\s\S]*?\])\s*<\/script>/i.exec(html);
           if (m) {
             var arr = null;
@@ -3719,7 +3735,7 @@
             /"embedUrl":"([^"]+)"/.exec(html);
           if (!m) { error('Плеер на странице не найден'); return; }
           var embed = m[1].replace(/&amp;/g, '&').replace(/\\\//g, '/');
-          if (!/voe\.sx|\/e\/[a-z0-9]+/i.test(embed)) { error('Неподдерживаемый хост видео'); return; }
+          if (!/voe\.sx|\/[ed]\/[a-z0-9]+/i.test(embed)) { error('Неподдерживаемый хост видео'); return; }
           self.resolveEmbed(embed, 0, function (d) {
             var q = {}, mp4 = '';
             (d.fallback || []).forEach(function (f) {
@@ -3731,7 +3747,7 @@
             if (d.source) q['HLS'] = d.source;
             var url = mp4 || d.source;
             if (!url) { error('Нет ссылки на видео'); return; }
-            success(url, q);
+            success(url, q, d.playHeaders ? { headers: d.playHeaders } : undefined);
           }, error);
         }, function () { error('Страница видео недоступна'); }, { 'Accept': 'text/html,*/*' });
       }
@@ -5700,7 +5716,7 @@
     var src = Sources[key];
     if (src && src.baseUrl) {
       var domain = src.baseUrl.replace(/^https?:\/\//, '').split('/')[0];
-      return '<img src="https://www.google.com/s2/favicons?domain=' + encodeURIComponent(domain) + '&sz=64" style="width:1.65em;height:1.65em;display:block;object-fit:contain;filter:grayscale(1) contrast(1.4) brightness(1.3);border-radius:0.25em;" alt="">';
+      return '<img src="https://www.google.com/s2/favicons?domain=' + encodeURIComponent(domain) + '&sz=64" style="width:1.65em;height:1.65em;display:block;object-fit:contain;border-radius:0.25em;" alt="">';
     }
     return SourceIcons[key] || DefaultSourceIcon;
   }
