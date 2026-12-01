@@ -243,6 +243,60 @@
   }
 
 
+  // Проверка ссылки на видео нативным запросом с телефона (тот же IP, что и у плеера): отдаёт ли CDN файл.
+  // Отказ (403/404/410) считаем только при явном коде в ответе, любые другие сбои проверки - не повод блокировать ссылку
+  function probeMedia(url, done, referer) {
+    var finished = false;
+    var finish = function (ok) { if (!finished) { finished = true; done(ok); } };
+    try {
+      var req = new Lampa.Reguest();
+      setTimeout(function () { finish(true); }, 7000);
+      req.native(url, function () { finish(true); }, function (e) {
+        var t = '';
+        try { t = String((e && (e.status || e.statusText || e.responseText || e.message || e.error)) || '') + ' ' + JSON.stringify(e); } catch (x) { }
+        finish(!/\b(403|404|410)\b/.test(t));
+      }, false, { dataType: 'text', timeout: 7000, headers: referer ? { 'Range': 'bytes=0-1', 'Referer': referer } : { 'Range': 'bytes=0-1' } });
+    } catch (err) {
+      finish(true);
+    }
+  }
+
+  // Для HLS мало открыть master.m3u8: CDN нередко отдаёт плейлисты, а первый же сегмент отвечает 410 (ссылка без рабочей подписи).
+  // Поэтому проверяем master -> media-плейлист -> первый сегмент
+  function probeHls(url, done, referer) {
+    var abs = function (rel, base) { try { return new URL(rel, base).href; } catch (e) { return ''; } };
+    var dead = function (e) {
+      var t = '';
+      try { t = String((e && (e.status || e.statusText || e.responseText || e.message || e.error)) || '') + ' ' + JSON.stringify(e); } catch (x) { }
+      return /\b(403|404|410)\b/.test(t);
+    };
+    var firstUri = function (txt) {
+      var lines = String(txt || '').split(/\r?\n/);
+      for (var i = 0; i < lines.length; i++) {
+        var l = lines[i].trim();
+        if (l && l.charAt(0) !== '#') return l;
+      }
+      return '';
+    };
+    var mapUri = function (txt) {
+      var m = /#EXT-X-MAP:[^\n]*URI="([^"]+)"/.exec(String(txt || ''));
+      return m ? m[1] : '';
+    };
+    var checkSegment = function (pl, base) {
+      var seg = mapUri(pl) || firstUri(pl);
+      var segUrl = seg ? abs(seg, base) : '';
+      if (!segUrl) { done(true); return; }
+      probeMedia(segUrl, done, referer);
+    };
+    var hdr = referer ? { 'Referer': referer } : undefined;
+    fetchText(url, function (master) {
+      if (!/#EXT-X-STREAM-INF/.test(master || '')) { checkSegment(master, url); return; }
+      var vurl = abs(firstUri(master), url);
+      if (!vurl) { done(true); return; }
+      fetchText(vurl, function (pl) { checkSegment(pl, vurl); }, function (e) { done(!dead(e)); }, hdr);
+    }, function (e) { done(!dead(e)); }, hdr);
+  }
+
   var CORS_PROXY = 'https://pisi.lampasochka.workers.dev/?url=';
 
   // Безопасный GET запрос через Lampa.Reguest.native с поддержкой опционального CORS-прокси
@@ -277,7 +331,10 @@
       return /Invalid response from server:?\s*103|\b103\b/.test(t);
     };
     var proxyUsed = Lampa.Storage.get('pisi_cors_proxy', false) === true;
-    var canFallback = !proxyUsed && Lampa.Storage.get('pisi_proxy_fallback', true) !== false;
+    // Redtube подписывает превью и ссылки под IP запросившего: через воркер они приходят «чужими» и телефон их не открывает,
+    // поэтому для него только прямые запросы
+    var directOnly = /(^|\.)redtube\.com(\/|$)/i.test(String(url).replace(/^https?:\/\//i, ''));
+    var canFallback = !proxyUsed && !directOnly && Lampa.Storage.get('pisi_proxy_fallback', true) !== false;
 
     // 4-й аргумент - data (false для GET), 5-й аргумент - params
     var doRequest = function (attempt, target, viaFallback) {
@@ -434,7 +491,7 @@
   function play(element) {
     var controller_enabled = Lampa.Controller.enabled().name;
 
-    var startPlayer = function (streamUrl, qualityMap) {
+    var startPlayer = function (streamUrl, qualityMap, extra) {
       if (!streamUrl) {
         Lampa.Noty.show('Не удалось получить ссылку на видео');
         return;
@@ -466,6 +523,7 @@
         url: streamUrl,
         quality: qualityMap && Object.keys(qualityMap).length ? qualityMap : undefined
       };
+      if (extra && extra.headers) video.headers = extra.headers;
 
       // Android: все источники сразу во внешний плеер (встроенный WebView-плеер часть ссылок не тянет). Остальные платформы не трогаем
       try {
@@ -492,9 +550,9 @@
         Lampa.Loading.stop();
       });
 
-      Api.getVideoUrl(element, function (streamUrl, qualityMap) {
+      Api.getVideoUrl(element, function (streamUrl, qualityMap, extra) {
         Lampa.Loading.stop();
-        startPlayer(streamUrl, qualityMap);
+        startPlayer(streamUrl, qualityMap, extra);
       }, function (err) {
         Lampa.Loading.stop();
         Lampa.Noty.show('Ошибка загрузки: ' + (err || 'сайт недоступен'));
@@ -518,6 +576,29 @@
     });
   }
 
+  // Диагностика: если превью не грузится, проверяем нативным запросом (как плеер, с телефона) ответ CDN без Referer и с Referer сайта.
+  // Результат пишется в консоль Lampa строками «Pisi imgdiag ...» (всего две проверки за сессию)
+  var imgDiagCount = 0;
+  function diagImage(url) {
+    if (imgDiagCount >= 2 || !/rdtcdn\.com/.test(url)) return;
+    imgDiagCount++;
+    var run = function (tag, headers) {
+      try {
+        var req = new Lampa.Reguest();
+        req.native(url, function () {
+          console.log('Pisi imgdiag', tag, 'OK', url.slice(0, 90));
+        }, function (e) {
+          var st = '';
+          try { st = (e && (e.status || e.statusText)) || JSON.stringify(e).slice(0, 120); } catch (x) { }
+          console.log('Pisi imgdiag', tag, 'ERR', st, url.slice(0, 90));
+        }, false, { dataType: 'text', timeout: 8000, headers: headers });
+      } catch (err) { console.log('Pisi imgdiag', tag, 'EXC', String(err)); }
+    };
+    var acc = 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8';
+    run('no-referer', { 'Accept': acc });
+    run('referer-redtube', { 'Accept': acc, 'Referer': 'https://www.redtube.com/' });
+  }
+
   function attachImageRetry(card, element) {
     try {
       var el = card && card.render ? card.render() : card;
@@ -534,9 +615,9 @@
           img._pisiRetryBound = true;
           var retries = 0;
           var targetSrc = origUrl || img.getAttribute('data-src') || img.src || '';
-
           var retryLoad = function () {
-            if (!targetSrc || targetSrc.indexOf('http') !== 0 || retries >= 3) return;
+            if (!targetSrc || targetSrc.indexOf('http') !== 0) return;
+            if (retries >= 3) { diagImage(targetSrc); return; }
             retries++;
             var delay = 600 * retries + Math.floor(Math.random() * 500);
             setTimeout(function () {
@@ -1599,46 +1680,56 @@
             error('Потоки Redtube не найдены');
             return;
           }
-          var mp4Def = null;
-          var hlsDef = null;
+          var mp4Def = null, hlsDef = null;
           defs.forEach(function (d) {
             if (d && d.format === 'mp4' && d.videoUrl) mp4Def = d;
             if (d && d.format === 'hls' && d.videoUrl) hlsDef = d;
           });
 
-          var tryDef = function (def, fallbackDef) {
-            if (!def) {
-              error('Потоки не найдены');
-              return;
-            }
+          // def -> { '1080p': url, ... }
+          var resolveDef = function (def, cb) {
             var mediaUrl = def.videoUrl.indexOf('http') === 0 ? def.videoUrl : 'https://www.redtube.com' + def.videoUrl;
-            if (def.remote) {
-              fetchJson(mediaUrl, function (items) {
-                var qualityMap = {};
-                if (Array.isArray(items)) {
-                  items.forEach(function (it) {
-                    if (it && it.videoUrl) {
-                      var qRaw = it.quality || it.height || 'Auto';
-                      var q = String(qRaw).indexOf('p') === -1 && /^\d+$/.test(String(qRaw)) ? qRaw + 'p' : String(qRaw);
-                      qualityMap[q] = it.videoUrl;
-                    }
-                  });
-                }
-                var mainUrl = qualityDefault(qualityMap);
-                if (mainUrl) success(mainUrl, qualityMap);
-                else if (fallbackDef) tryDef(fallbackDef, null);
-                else error('Нет доступных качеств');
-              }, function () {
-                if (fallbackDef) tryDef(fallbackDef, null);
-                else error('Ошибка загрузки потоков');
-              });
-            } else {
-              success(mediaUrl, {});
-            }
+            if (!def.remote) { cb({ 'Auto': mediaUrl }); return; }
+            fetchJson(mediaUrl, function (items) {
+              var map = {};
+              if (Array.isArray(items)) {
+                items.forEach(function (it) {
+                  if (it && it.videoUrl) {
+                    var qRaw = it.quality || it.height || 'Auto';
+                    var q = String(qRaw).indexOf('p') === -1 && /^\d+$/.test(String(qRaw)) ? qRaw + 'p' : String(qRaw);
+                    map[q] = it.videoUrl;
+                  }
+                });
+              }
+              cb(map);
+            }, function () { cb({}); }, { 'Referer': element.video, 'Accept': '*/*' });
           };
 
-          if (preferMp4() && mp4Def) tryDef(mp4Def, hlsDef);
-          else tryDef(hlsDef || mp4Def, hlsDef ? mp4Def : null);
+          // каждый формат: получить ссылки, проверить выбранное качество (для HLS - вплоть до первого сегмента);
+          // берём первый формат, который реально отдаёт данные (порядок задаёт «Предпочитать MP4»)
+          var RT_REF = 'https://www.redtube.com/';
+          var order = preferMp4() ? [mp4Def, hlsDef] : [hlsDef, mp4Def];
+          order = order.filter(function (d) { return !!d; });
+          var tried = 0;
+
+          var next = function () {
+            if (tried >= order.length) {
+              error('Redtube: CDN отклоняет ссылки (410/403) для этого видео');
+              return;
+            }
+            var def = order[tried++];
+            resolveDef(def, function (map) {
+              var main = qualityDefault(map);
+              if (!main) { next(); return; }
+              var check = /\.m3u8/i.test(main) ? probeHls : probeMedia;
+              // CDN отдаёт файлы только с Referer сайта (в браузере он всегда есть), поэтому и проверяем, и играем с ним
+              check(main, function (ok) {
+                if (ok) success(main, map, { headers: { 'Referer': RT_REF, 'Origin': 'https://www.redtube.com' } });
+                else next();
+              }, RT_REF);
+            });
+          };
+          next();
         }, function () {
           error('Ошибка загрузки страницы');
         });
