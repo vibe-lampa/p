@@ -1165,8 +1165,13 @@
   }
 
   // Ищем MixDrop-эмбед: iframe с mixdrop/mxdrop, iframe.video-frame, любая ссылка вида .../e/ID, иначе любой iframe
+  // Livewire кладёт HTML внутрь JSON/атрибутов: &quot; и \/ мешают искать ссылки
+  function mdNorm(s) {
+    return String(s || '').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&amp;/g, '&')
+      .replace(/\\u002F/gi, '/').replace(/\\u0026/gi, '&').replace(/\\\//g, '/');
+  }
   function mdFindEmbed(html, base) {
-    html = String(html || '');
+    html = mdNorm(html);
     var iframes = [];
     var re = /<iframe[^>]*>/gi, m;
     while ((m = re.exec(html))) {
@@ -1261,7 +1266,7 @@
   }
 
   // MixDrop-эмбед: перебираем исходный адрес, вариант /e/, запасные домены и воркер-прокси; всё пишем в консоль
-  var MD_MIRRORS = ['mixdrop.ag', 'mixdrop.co', 'mixdrop.to', 'mxdrop.click'];
+  var MD_MIRRORS = ['mixdrop.ag', 'mixdrop.co', 'mixdrop.to', 'mxdrop.click', 'mixdrop.ps', 'mixdrop.ch', 'mixdrop.bz', 'mixdrop.sx', 'mxdrop.to', 'm1xdrop.net'];
   var MD_UA = 'Mozilla/5.0 (Linux; Android 12; Pixel 6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
   function mixdropResolve(embed, referer, success, error) {
     embed = String(embed || '').replace(/&amp;/g, '&');
@@ -3331,111 +3336,6 @@
       }
     },
 
-    // PrivateShow.cam - архив записей веб-камер. Страница видео содержит iframe MixDrop (mxdrop),
-    // в нём упакованный скрипт (p,a,c,k,e,d) с прямой ссылкой MDCore.wurl на mp4
-    privateshow: {
-      name: 'PrivateShow (записи)',
-      baseUrl: 'https://privateshow.cam',
-      categories: [
-        { title: 'Все', slug: '' },
-        { title: 'Девушки', slug: 'cat/female' },
-        { title: 'Пары', slug: 'cat/couple' }
-      ],
-      _pg: {},
-      buildUrl: function (params) {
-        var base = 'https://privateshow.cam/';
-        if (params.search) {
-          return base + 'search/' + encodeURIComponent(String(params.search).trim().replace(/\s+/g, '_')) + '/';
-        }
-        return base + (params.cat ? params.cat.replace(/^\/+|\/+$/g, '') + '/' : '');
-      },
-      // Шаблон ссылки на страницу N берём из блока .pagination самой страницы (формат ссылок в HAR не попал)
-      pageUrl: function (doc, firstUrl, page) {
-        var links = doc.querySelectorAll('.pagination a[href]');
-        var tpl = null;
-        for (var i = 0; i < links.length; i++) {
-          var txt = (links[i].textContent || '').trim();
-          if (!/^\d+$/.test(txt)) continue;
-          var href = absUrl(links[i].getAttribute('href'), 'https://privateshow.cam/');
-          if (txt === String(page)) return href;
-          var m = /(\d+)(?!.*\d)/.exec(href);
-          if (m && m[1] === txt) {
-            tpl = { pre: href.slice(0, m.index), post: href.slice(m.index + m[1].length) };
-          }
-        }
-        return tpl ? tpl.pre + page + tpl.post : '';
-      },
-      parseList: function (html) {
-        var doc = new DOMParser().parseFromString(html, 'text/html');
-        var BASE = 'https://privateshow.cam/';
-        var list = [], seen = {};
-        var items = doc.querySelectorAll('.thumb:not(.model)');
-        var nodes = [];
-        for (var i = 0; i < items.length; i++) nodes.push(items[i]);
-        if (!nodes.length) {
-          var anchors = doc.querySelectorAll('a[href*="/video/"]');
-          for (var j = 0; j < anchors.length; j++) nodes.push(anchors[j].parentNode || anchors[j]);
-        }
-        nodes.forEach(function (item) {
-          var link = item.querySelector ? item.querySelector('a[href*="/video/"]') : null;
-          if (!link && item.getAttribute && /\/video\//.test(item.getAttribute('href') || '')) link = item;
-          if (!link) return;
-          var href = absUrl(link.getAttribute('href') || '', BASE);
-          if (!href || seen[href]) return;
-          var img = item.querySelector('img');
-          var pic = '';
-          if (img) {
-            pic = img.getAttribute('data-src') || img.getAttribute('data-original') || img.getAttribute('src') || '';
-            if (/^data:/i.test(pic)) pic = img.getAttribute('data-src') || '';
-          }
-          if (!pic) return;
-          var tEl = item.querySelector('.thumb-title a, .thumb-title');
-          var title = (tEl && tEl.textContent.trim()) || link.getAttribute('title') || (img && img.getAttribute('alt')) || 'Видео';
-          var dEl = item.querySelector('.dur, .duration, .time, .thumb-time');
-          var dm = /(?:^|\D)(\d{1,2}:\d{2}(?::\d{2})?)(?!\d)/.exec(dEl ? dEl.textContent : String(item.innerHTML || '').replace(/<[^>]*>/g, ' '));
-          seen[href] = true;
-          list.push({
-            name: title.replace(/\s+/g, ' ').trim(),
-            picture: absUrl(pic, BASE),
-            video: href,
-            time: dm ? dm[1] : '',
-            needParse: true,
-            source: 'privateshow',
-            bookmark: {}
-          });
-        });
-        return { list: list, doc: doc };
-      },
-      loadList: function (params, success, error) {
-        var self = this;
-        var page = parseInt(params.page, 10) || 1;
-        var firstUrl = this.buildUrl(params);
-        var show = function (html) {
-          try { wrapList(self.parseList(html).list, params, success, error); } catch (e) { error(); }
-        };
-        if (page <= 1) { fetchText(firstUrl, show, error); return; }
-        fetchText(firstUrl, function (html0) {
-          var url = '';
-          try { url = self.pageUrl(self.parseList(html0).doc, firstUrl, page); } catch (e) { }
-          if (!url) { error(); return; }
-          fetchText(url, show, error);
-        }, error);
-      },
-      getVideoUrl: function (element, success, error) {
-        var BASE = 'https://privateshow.cam/';
-        fetchText(element.video, function (html) {
-          var f = mdFindEmbed(html, BASE);
-          if (!f.embed) {
-            error(looksBlocked(html) ? 'PrivateShow: защита Cloudflare' : 'PrivateShow: плеер на странице не найден (len=' + html.length + ')');
-            return;
-          }
-          mixdropResolve(f.embed, BASE, success, error);
-        }, function (e) {
-          error('PrivateShow: страница не загрузилась (' + pdbgErr(e).slice(0, 80) + ')');
-        });
-      }
-    },
-
     // Archivebate - архив записей камер. Списки грузит Livewire (GET страницы -> POST /livewire/message/<имя> с wire:init),
     // видео - iframe MixDrop на странице /watch/ID
     archivebate: {
@@ -3615,10 +3515,71 @@
         }
         this.getCards(this.buildUrl(params), finish, function (e) { error(e); });
       },
+      // Плеер на /watch/ может подгружаться Livewire-методом (wire:init), как и списки: вызываем их и ищем эмбед в ответе
+      viaLivewire: function (url, success, fail) {
+        var self = this;
+        self.pageWithCookies(url, function (html, cookie) {
+          var csrf = (/<meta name="csrf-token" content="([^"]+)"/.exec(html) || [])[1];
+          var comps = [], re = /<[^>]*wire:initial-data="[^"]+"[^>]*>/g, m;
+          while ((m = re.exec(html))) {
+            var di = /wire:initial-data="([^"]+)"/.exec(m[0]), mi = /wire:init="([^"]+)"/.exec(m[0]);
+            if (di) comps.push({ data: di[1], method: mi ? mi[1] : '' });
+          }
+          pdbg('AB', 'watch livewire: csrf=' + (csrf ? 'да' : 'нет') + ' компонентов=' + comps.length + ' [' +
+            comps.map(function (c) { return c.method || '-'; }).join(',') + '] iframe=' + (html.match(/<iframe/gi) || []).length +
+            ' mixdrop/mxcontent в HTML=' + (/mixdrop|mxdrop|mxcontent/i.test(mdNorm(html)) ? 'да' : 'нет'));
+          var todo = comps.filter(function (c) { return c.method; });
+          if (!todo.length) {
+            // wire:init нет - выводим, что вообще есть на странице, чтобы понять, откуда грузится плеер
+            try {
+              var nm = comps.map(function (c) {
+                var d = JSON.parse(mdNorm(c.data));
+                return (d.fingerprint && d.fingerprint.name) + '{' + Object.keys((d.serverMemo && d.serverMemo.data) || {}).join(',') + '}';
+              });
+              pdbg('AB', 'компоненты: ' + nm.join(' ; '));
+            } catch (e) { }
+            var wattrs = {}, wr2 = /\b(wire:[a-z.\-]+)(?:=|\s|>)/g, wm2;
+            while ((wm2 = wr2.exec(html))) wattrs[wm2[1]] = (wattrs[wm2[1]] || 0) + 1;
+            pdbg('AB', 'wire-атрибуты: ' + JSON.stringify(wattrs));
+            var urls = {}, ur = /(?:fetch|axios\.get|axios\.post|\$\.get|\$\.post|src|href|data-[a-z-]+)\s*[=(:]\s*["'`]([^"'`]*(?:\/api\/|embed|player|stream|video)[^"'`]{0,80})/gi, um;
+            while ((um = ur.exec(mdNorm(html))) && Object.keys(urls).length < 12) urls[um[1].slice(0, 100)] = 1;
+            pdbg('AB', 'похожие адреса: ' + Object.keys(urls).join(' ; '));
+          }
+          if (!csrf || !todo.length) { fail('нет Livewire-компонентов (' + comps.length + ')'); return; }
+          todo.sort(function (a, b) { return (/video|player|embed|load/i.test(b.method) ? 1 : 0) - (/video|player|embed|load/i.test(a.method) ? 1 : 0); });
+          var i = 0;
+          var next = function () {
+            if (i >= todo.length) { fail('Livewire не вернул плеер'); return; }
+            var c = todo[i++], init;
+            try { init = JSON.parse(mdNorm(c.data)); } catch (e) { next(); return; }
+            var body = {
+              fingerprint: init.fingerprint,
+              serverMemo: init.serverMemo,
+              updates: [{ type: 'callMethod', payload: { id: Math.random().toString(36).slice(2, 7), method: c.method, params: [] } }]
+            };
+            var post = { dataType: 'text', timeout: 25000, headers: {
+              'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf, 'X-Livewire': 'true', 'Referer': url, 'Accept': 'application/json'
+            } };
+            if (cookie) post.headers['Cookie'] = cookie;
+            var req = new Lampa.Reguest();
+            req.native('https://archivebate.com/livewire/message/' + init.fingerprint.name, function (res) {
+              var txt = typeof res === 'string' ? res : JSON.stringify(res || '');
+              var f = mdFindEmbed(txt, 'https://archivebate.com/');
+              pdbg('AB', 'livewire ' + c.method + ': ответ ' + txt.length + ' байт, эмбед=' + (f.embed || 'нет'));
+              if (f.embed) success(f.embed); else next();
+            }, function (e) {
+              pdbg('AB', 'livewire ' + c.method + ': ' + pdbgErr(e).slice(0, 80));
+              next();
+            }, JSON.stringify(body), post);
+          };
+          next();
+        }, function (e) { fail('страница: ' + pdbgErr(e).slice(0, 60)); });
+      },
       // Страницу видео пробуем по очереди: напрямую -> через воркер-прокси -> стандартным fetchText (он умеет обходить 103).
       // Каждый шаг пишется в консоль с кодом ошибки и началом ответа
       getVideoUrl: function (element, success, error) {
         var BASE = 'https://archivebate.com/';
+        var self = this;
         var url = element.video;
         var reasons = [];
 
@@ -3660,17 +3621,437 @@
               reasons.push('fetchText: ' + pdbgErr(e).slice(0, 70));
               nextStep();
             }, { 'Referer': BASE });
+          },
+          function (nextStep) {
+            self.viaLivewire(url, function (embed) {
+              mixdropResolve(embed, BASE, success, error);
+            }, function (why) {
+              reasons.push('livewire: ' + why);
+              nextStep();
+            });
           }
         ];
         var si = 0;
         var run = function () {
           if (si >= steps.length) {
-            error('Archivebate: ' + reasons.join(' | ').slice(0, 170));
+            error('Archivebate: ' + reasons.join(' | ').slice(0, 230));
             return;
           }
           steps[si++](run);
         };
         run();
+      }
+    },
+
+    // Записи вебкам-шоу (ShowCamRips). Список - HTML (ul.content > li), страница видео - iframe loading_video.php,
+    // из него ссылка play.php?idd=..&vv=.. (обходим рекламный редирект ads_video.php), в play.php ищем поток
+    showcamrips: {
+      name: 'ShowCamRips (записи)',
+      baseUrl: 'https://www.showcamrips.com',
+      sorts: [
+        { title: 'Новое', value: 'new' }
+      ],
+      categories: [
+        { title: 'Все', slug: '' },
+        { title: 'Женщины', slug: 'cat/en/Female/' },
+        { title: 'Пары', slug: 'cat/en/Couple/' },
+        { title: 'Транс', slug: 'cat/en/Trans/' },
+        { title: 'Chaturbate', slug: 'site/en/Chaturbate/' },
+        { title: 'Stripchat', slug: 'site/en/Stripchat/' },
+        { title: 'BongaCams', slug: 'site/en/Bongacams/' },
+        { title: 'CamSoda', slug: 'site/en/Camsoda/' }
+      ],
+      _next: {},
+      firstUrl: function (params) {
+        var base = 'https://www.showcamrips.com';
+        if (params.search) return base + '/search.php?Src=' + encodeURIComponent(params.search) + '&lg=en';
+        return base + '/' + (params.cat || '');
+      },
+      // Формат пагинации на странице списка в записи не попал: ссылки на страницы берём из самой страницы,
+      // а если их там нет - пробуем ?page=N
+      buildUrl: function (params) {
+        var page = params.page || 1;
+        var first = Sources.showcamrips.firstUrl(params);
+        if (page <= 1) return first;
+        var known = Sources.showcamrips._next[first + '|' + page];
+        if (known) return known;
+        return first + (first.indexOf('?') > -1 ? '&' : '?') + 'page=' + page;
+      },
+      parseCards: function (html) {
+        var BASE = 'https://www.showcamrips.com/';
+        var doc = new DOMParser().parseFromString(html, 'text/html');
+        var items = doc.querySelectorAll('li');
+        var list = [], seen = {};
+        for (var i = 0; i < items.length; i++) {
+          var item = items[i];
+          var link = item.querySelector('a.moiclick1') || item.querySelector('a[href*="/show-cam-sex-movies/"]');
+          if (!link) continue;
+          var href = absUrl(link.getAttribute('href') || '', BASE);
+          if (href.indexOf('/show-cam-sex-movies/') === -1 || seen[href]) continue;
+          seen[href] = true;
+
+          var id = link.getAttribute('data-id') || '';
+          if (!id) { var im = /\/(\d+)-/.exec(href); id = im ? im[1] : ''; }
+          var img = link.querySelector('img');
+          var pic = img ? (img.getAttribute('data-tn') || '') : '';
+          if (!pic && id) pic = 'https://www.showpicmoi.com/img/' + id + '.jpg';
+          if (!pic && img) pic = img.getAttribute('src') || '';
+
+          var raw = (link.getAttribute('title') || '').trim();
+          if (!raw) { var h3 = item.querySelector('h3.title'); raw = h3 ? h3.textContent.replace(/\s+/g, ' ').trim() : ''; }
+          var name = raw || 'Запись';
+          var m = /^(\S+)\s+(\S+)\s+webcam rip\s+(\d{4})\.(\d{2})\.(\d{2})_(\d{2})\.(\d{2})/i.exec(raw);
+          if (m) name = m[1] + ' · ' + m[2] + ' · ' + m[5] + '.' + m[4] + '.' + m[3] + ' ' + m[6] + ':' + m[7];
+
+          var durEl = item.querySelector('.dur');
+          var dm = /(\d{1,2}:\d{2}(?::\d{2})?)/.exec(durEl ? durEl.textContent : '');
+
+          list.push({
+            name: name,
+            picture: absUrl(pic, BASE),
+            video: href,
+            time: dm ? dm[1] : '',
+            needParse: true,
+            source: 'showcamrips',
+            bookmark: {}
+          });
+        }
+        return list;
+      },
+      // Запоминаем ссылки на другие страницы списка, чтобы вторая и следующие страницы шли по настоящим адресам сайта
+      rememberPages: function (html, first) {
+        try {
+          var doc = new DOMParser().parseFromString(html, 'text/html');
+          // в блоке .pages номер страницы - текст ссылки (формат адреса сайта не важен)
+          var pa = doc.querySelectorAll('.pages a[href]');
+          for (var j = 0; j < pa.length; j++) {
+            var pn = /^\s*(\d+)\s*$/.exec(pa[j].textContent || '');
+            var ph = pa[j].getAttribute('href') || '';
+            if (pn && parseInt(pn[1], 10) > 1 && ph.charAt(0) !== '#') {
+              Sources.showcamrips._next[first + '|' + parseInt(pn[1], 10)] = absUrl(ph, 'https://www.showcamrips.com/');
+            }
+          }
+          var as = doc.querySelectorAll('a[href]');
+          for (var i = 0; i < as.length; i++) {
+            var h = as[i].getAttribute('href') || '';
+            var m = /[?&](?:page|p|pg)=(\d+)/i.exec(h) || /\/(?:page|p)\/(\d+)/i.exec(h) || /[-_\/]page[-_]?(\d+)/i.exec(h);
+            if (!m) continue;
+            var n = parseInt(m[1], 10);
+            if (n > 1) Sources.showcamrips._next[first + '|' + n] = absUrl(h, 'https://www.showcamrips.com/');
+          }
+        } catch (e) { }
+      },
+      // Ссылки на модели из выдачи поиска ("Search Models"), самые похожие на запрос - первыми
+      modelLinks: function (html, q) {
+        var BASE = 'https://www.showcamrips.com/';
+        var out = [], seen = {};
+        try {
+          var doc = new DOMParser().parseFromString(html, 'text/html');
+          var as = doc.querySelectorAll('a[href*="/model/"]');
+          for (var i = 0; i < as.length; i++) {
+            var h = absUrl(as[i].getAttribute('href') || '', BASE).replace(/[?#].*$/, '');
+            var m = /\/model\/[a-z]{2}\/([^\/]+)/i.exec(h);
+            if (!m) continue;
+            var slug = m[1].toLowerCase();
+            if (seen[slug]) continue;
+            seen[slug] = true;
+            out.push({ url: BASE + 'model/en/' + m[1] + '/', slug: slug.replace(/[\s_\-]+/g, ''), idx: i });
+          }
+        } catch (e) { }
+        var qq = String(q || '').toLowerCase().replace(/[\s_\-]+/g, '');
+        var rank = function (o) { return o.slug === qq ? 0 : (o.slug.indexOf(qq) === 0 ? 1 : (o.slug.indexOf(qq) > -1 ? 2 : 3)); };
+        out.sort(function (a, b) { return (rank(a) - rank(b)) || (a.idx - b.idx); });
+        return out;
+      },
+      // ---- Поиск по началу имени модели ----
+      // Сайт ищет только по точному имени, но /cat/en/allmodels/ - общий список моделей по алфавиту (20 на страницу, /N-pg/),
+      // отсортированный по имени с учётом регистра (байтовый порядок: '-' < цифры < A-Z < '_' < a-z).
+      // Поэтому нужную страницу ищем бинарным поиском, а границы страниц копим в кеше (Lampa.Storage pisi_scr_pg)
+      _pg: null,
+      _pgNo: {},
+      _pgData: {},
+      pgCache: function () {
+        var self = Sources.showcamrips;
+        if (self._pg) return self._pg;
+        var c = {};
+        try {
+          var raw = Lampa.Storage.get('pisi_scr_pg', '');
+          if (raw && typeof raw === 'string') c = JSON.parse(raw) || {};
+          else if (raw && typeof raw === 'object') c = raw;
+        } catch (e) { c = {}; }
+        self._pg = c;
+        return c;
+      },
+      pgSave: function () {
+        try {
+          var c = Sources.showcamrips.pgCache(), keys = [], k;
+          for (k in c) keys.push(k);
+          if (keys.length > 500) { for (var i = 0; i < keys.length - 500; i++) delete c[keys[i]]; }
+          Lampa.Storage.set('pisi_scr_pg', JSON.stringify(c));
+        } catch (e) { }
+      },
+      // Страница N списка моделей -> cb({ first, last, slugs }) или cb(null), если страницы нет
+      pgFetch: function (n, cb) {
+        var self = Sources.showcamrips;
+        var BASE = 'https://www.showcamrips.com/';
+        if (self._pgNo[n]) return cb(null);
+        if (self._pgData[n]) return cb(self._pgData[n]);
+        var url = BASE + 'cat/en/allmodels/' + (n > 1 ? n + '-pg/' : '');
+        fetchText(url, function (html) {
+          var slugs = [], re = /<span class="src"><a href="[^"]*\/model\/[a-z]{2}\/([^\/"]+)\/"/g, m;
+          while ((m = re.exec(html))) {
+            var sl = m[1];
+            try { sl = decodeURIComponent(sl); } catch (e) { }
+            slugs.push(sl);
+          }
+          // если сайт вместо несуществующей страницы отдаёт последнюю - в пейджере current покажет настоящий номер
+          var cur = /class="delta\d+ current"[^>]*>\s*(\d+)\s*</.exec(html);
+          if (!slugs.length || (cur && parseInt(cur[1], 10) < n)) { self._pgNo[n] = true; return cb(null); }
+          var d = { first: slugs[0], last: slugs[slugs.length - 1], slugs: slugs };
+          self._pgData[n] = d;
+          self.pgCache()[n] = [d.first, d.last];
+          cb(d);
+        }, function () { self._pgNo[n] = true; cb(null); }, { 'Referer': BASE });
+      },
+      // Параллельно грузим список страниц -> cb({ n: данные|null })
+      pgFetchMany: function (list, cb) {
+        var res = {}, left = list.length;
+        if (!left) return cb(res);
+        for (var i = 0; i < list.length; i++) {
+          (function (n) {
+            Sources.showcamrips.pgFetch(n, function (d) {
+              res[n] = d;
+              if (--left === 0) cb(res);
+            });
+          })(list[i]);
+        }
+      },
+      // Найти модели, имя которых начинается с t (с учётом регистра) -> done([slug,...])
+      prefixOne: function (t, done) {
+        var self = Sources.showcamrips;
+        var lo = 1, hi = 0, n;
+        var c = self.pgCache();
+        // g(k): страницы нет, либо её последнее имя >= t (монотонно по k)
+        for (n in c) {
+          var k = parseInt(n, 10);
+          if (c[n][1] >= t) { if (!hi || k < hi) hi = k; } else if (k + 1 > lo) lo = k + 1;
+        }
+        for (n in self._pgNo) { var kn = parseInt(n, 10); if (!hi || kn < hi) hi = kn; }
+        if (hi && lo > hi) lo = hi;
+        var gOf = function (d) { return !d || d.last >= t; };
+        var collect = function (page, left, acc) {
+          self.pgFetch(page, function (d) {
+            if (!d) return done(acc);
+            for (var i = 0; i < d.slugs.length; i++) if (d.slugs[i].indexOf(t) === 0) acc.push(d.slugs[i]);
+            if (left > 0 && d.last.indexOf(t) === 0) return collect(page + 1, left - 1, acc);
+            done(acc);
+          });
+        };
+        var search = function () {
+          if (lo >= hi) return collect(lo, 3, []);
+          var pts = [], span = hi - lo;
+          if (span <= 3) { for (var x = lo; x < hi; x++) pts.push(x); }
+          else { for (var q = 1; q <= 3; q++) { var v = lo + Math.floor(span * q / 4); if (pts.indexOf(v) === -1 && v < hi) pts.push(v); } }
+          self.pgFetchMany(pts, function (res) {
+            var found = false;
+            for (var i = 0; i < pts.length; i++) {
+              if (gOf(res[pts[i]])) { hi = pts[i]; found = true; break; }
+              lo = pts[i] + 1;
+            }
+            if (!found && lo > hi) lo = hi;
+            search();
+          });
+        };
+        if (hi) return search();
+        // верхняя граница неизвестна: пробуем сразу несколько далёких страниц
+        var probes = [];
+        for (var p = 64; p <= 65536; p *= 4) if (p >= lo) probes.push(p);
+        self.pgFetchMany(probes, function (res) {
+          hi = 65537;
+          for (var i = 0; i < probes.length; i++) {
+            if (gOf(res[probes[i]])) { hi = probes[i]; break; }
+            lo = probes[i] + 1;
+          }
+          search();
+        });
+      },
+      // Варианты регистра: сначала как введено в нижнем регистре, затем С заглавной, затем ВЕРХНИЙ
+      prefixSearch: function (q, done) {
+        var self = Sources.showcamrips;
+        var base = String(q || '').replace(/\s+/g, '');
+        if (!base) return done([]);
+        var low = base.toLowerCase();
+        var variants = [low, low.charAt(0).toUpperCase() + low.slice(1), low.toUpperCase()];
+        var uniq = [];
+        for (var i = 0; i < variants.length; i++) if (uniq.indexOf(variants[i]) === -1) uniq.push(variants[i]);
+        var all = [], idx = 0;
+        var next = function () {
+          if (idx >= uniq.length) { self.pgSave(); return done(all); }
+          self.prefixOne(uniq[idx++], function (found) {
+            for (var j = 0; j < found.length; j++) if (all.indexOf(found[j]) === -1) all.push(found[j]);
+            pdbg('SCR', 'префикс «' + uniq[idx - 1] + '»: ' + found.length);
+            if (all.length) { self.pgSave(); return done(all); }
+            next();
+          });
+        };
+        next();
+      },
+      // Поиск сайта ищет модели, а не записи: если в выдаче нет карточек записей - берём страницы найденных моделей,
+      // а если и моделей не нашлось - пробуем адрес модели напрямую (/model/en/<имя>/ и /model/en/<имя>_/)
+      loadSearch: function (params, success, error) {
+        var self = Sources.showcamrips;
+        var BASE = 'https://www.showcamrips.com/';
+        var H = { 'Referer': BASE };
+        var q = String(params.search || '').replace(/^\s+|\s+$/g, '');
+        var all = [], seen = {};
+        var addCards = function (html) {
+          var l = self.parseCards(html);
+          for (var i = 0; i < l.length; i++) {
+            if (seen[l[i].video]) continue;
+            seen[l[i].video] = true;
+            all.push(l[i]);
+          }
+          return l.length;
+        };
+        var finish = function () { wrapList(all, params, success, error); };
+        var loadModels = function (urls, i, stopFirst) {
+          if (i >= urls.length || i >= 3 || all.length >= 60 || (stopFirst && all.length)) return finish();
+          fetchText(urls[i], function (html) {
+            try { addCards(html); } catch (e) { }
+            loadModels(urls, i + 1, stopFirst);
+          }, function () { loadModels(urls, i + 1, stopFirst); }, H);
+        };
+        var fuzzy = function () {
+          self.prefixSearch(q, function (slugs) {
+            if (!slugs.length) return guess();
+            var urls = [];
+            for (var i = 0; i < slugs.length && i < 3; i++) urls.push(BASE + 'model/en/' + encodeURIComponent(slugs[i]) + '/');
+            loadModels(urls, 0, false);
+          });
+        };
+        var guess = function () {
+          var s = q.toLowerCase().replace(/\s+/g, '');
+          if (!s) return finish();
+          var urls = [BASE + 'model/en/' + encodeURIComponent(s) + '/'];
+          if (!/_$/.test(s)) urls.push(BASE + 'model/en/' + encodeURIComponent(s + '_') + '/');
+          loadModels(urls, 0, true);
+        };
+        fetchText(self.firstUrl(params), function (html) {
+          try {
+            if (addCards(html)) return finish();
+            var ml = self.modelLinks(html, q);
+            if (ml.length) {
+              var urls = [];
+              for (var i = 0; i < ml.length; i++) urls.push(ml[i].url);
+              return loadModels(urls, 0, false);
+            }
+          } catch (e) { }
+          fuzzy();
+        }, fuzzy, H);
+      },
+      loadList: function (params, success, error) {
+        if (params.search) return Sources.showcamrips.loadSearch(params, success, error);
+        var first = Sources.showcamrips.firstUrl(params);
+        fetchText(Sources.showcamrips.buildUrl(params), function (html) {
+          try {
+            Sources.showcamrips.rememberPages(html, first);
+            wrapList(Sources.showcamrips.parseCards(html), params, success, error);
+          } catch (e) {
+            error();
+          }
+        }, error, { 'Referer': 'https://www.showcamrips.com/' });
+      },
+      // Ищем в тексте поток: m3u8, mp4, <source>/<video>, jwplayer-подобные file:"..." (+ label)
+      findStreams: function (text, base) {
+        var t = String(text || '').replace(/\\\//g, '/').replace(/&amp;/g, '&');
+        var map = {}, count = 0, hls = '';
+        var add = function (u, label) {
+          u = absUrl(String(u).replace(/^\s+|\s+$/g, ''), base);
+          if (!/^https?:\/\//i.test(u)) return;
+          if (/\.(?:jpe?g|png|gif|webp|vtt|srt|css|js)(?:\?|$)/i.test(u)) return;
+          // в play.php есть подставные ссылки-ловушки (livecamstreamrip.com, расширение .mp6): настоящая - .mp4/.m3u8 на CDN
+          if (/livecamstreamrip\.com/i.test(u) || !/\.(?:mp4|m3u8)(?:\?|$)/i.test(u)) return;
+          if (/\.m3u8/i.test(u)) { if (!hls) hls = u; return; }
+          var q = label || '';
+          if (!q) { var qm = /(\d{3,4})p/i.exec(u); q = qm ? qm[1] + 'p' : ''; }
+          if (!q) q = count ? 'Видео ' + (count + 1) : 'Видео';
+          if (/^\d{3,4}$/.test(q)) q += 'p';
+          for (var k in map) if (map[k] === u) return;
+          if (map[q]) q = q + ' (' + (count + 1) + ')';
+          map[q] = u;
+          count++;
+        };
+        var re, m;
+        re = /<source[^>]+src=["']([^"']+)["'][^>]*>/gi;
+        while ((m = re.exec(t))) {
+          var lm = /(?:label|title|res|size)=["']([^"']+)["']/i.exec(m[0]);
+          add(m[1], lm ? lm[1] : '');
+        }
+        re = /<video[^>]+src=["']([^"']+)["']/gi;
+        while ((m = re.exec(t))) add(m[1], '');
+        re = /["']?file["']?\s*:\s*["']([^"']+)["'](?:\s*,\s*["']?label["']?\s*:\s*["']([^"']+)["'])?/gi;
+        while ((m = re.exec(t))) add(m[1], m[2] || '');
+        re = /https?:\/\/[^"'\s\\<>()]+\.(?:mp4|m3u8)(?:\?[^"'\s\\<>()]*)?/gi;
+        while ((m = re.exec(t))) add(m[0], '');
+        return { hls: hls, map: map, count: count };
+      },
+      getVideoUrl: function (element, success, error) {
+        var BASE = 'https://www.showcamrips.com/';
+        var self = Sources.showcamrips;
+        var reasons = [];
+
+        var finish = function (found, via) {
+          var qualityMap = {};
+          var k;
+          for (k in found.map) qualityMap[k] = found.map[k];
+          if (found.hls) qualityMap['HLS'] = found.hls;
+          var mainUrl = qualityDefault(found.map) || found.hls;
+          if (!mainUrl) for (k in found.map) { mainUrl = found.map[k]; }
+          pdbg('SCR', 'поток найден (' + via + '): ' + mainUrl);
+          // CDN (vida.movdelt.top) без Referer сайта отвечает 404 - плееру нужно отдать его вместе со ссылкой
+          success(mainUrl, qualityMap, { headers: { 'Referer': BASE } });
+        };
+
+        // 1) страница видео -> iframe loading_video.php?idd=..&vv=..
+        fetchText(element.video, function (html) {
+          var h = String(html || '').replace(/&amp;/g, '&');
+          var im = /(?:loading_video|play)\.php\?idd=(\d+)&vv=(\d+)/i.exec(h);
+          if (!im) {
+            var idm = /\/(\d+)-/.exec(element.video);
+            pdbg('SCR', 'iframe плеера не найден, len=' + h.length + (idm ? ', id=' + idm[1] : ''));
+            error('ShowCamRips: плеер не найден на странице');
+            return;
+          }
+          var loadingUrl = BASE + 'loading_video.php?idd=' + im[1] + '&vv=' + im[2];
+          var playUrl = BASE + 'play.php?idd=' + im[1] + '&vv=' + im[2];
+
+          // 2) play.php: напрямую поток, либо ещё один iframe
+          fetchText(playUrl, function (play) {
+            var p = String(play || '');
+            var found = self.findStreams(p, playUrl);
+            if (found.count || found.hls) { finish(found, 'play.php'); return; }
+
+            var fm = /<iframe[^>]+src=["']([^"']+)["']/i.exec(p);
+            if (!fm) {
+              pdbg('SCR', 'play.php: поток не найден, len=' + p.length + ', начало: ' + p.replace(/\s+/g, ' ').slice(0, 160));
+              error('ShowCamRips: в play.php нет ссылки на поток');
+              return;
+            }
+            var embed = absUrl(fm[1], playUrl);
+            fetchText(embed, function (emb) {
+              var f2 = self.findStreams(emb, embed);
+              if (f2.count || f2.hls) { finish(f2, 'iframe'); return; }
+              pdbg('SCR', 'iframe ' + embed + ': поток не найден, len=' + String(emb || '').length);
+              error('ShowCamRips: в плеере нет ссылки на поток');
+            }, function (e) {
+              error('ShowCamRips: плеер недоступен (' + pdbgErr(e).slice(0, 60) + ')');
+            }, { 'Referer': playUrl });
+          }, function (e) {
+            error('ShowCamRips: play.php недоступен (' + pdbgErr(e).slice(0, 60) + ')');
+          }, { 'Referer': loadingUrl });
+        }, function (e) {
+          error('ShowCamRips: страница недоступна (' + pdbgErr(e).slice(0, 60) + ')');
+        }, { 'Referer': BASE });
       }
     },
 
@@ -6323,6 +6704,36 @@
       }, this.empty.bind(this));
     };
 
+    // Пустой результат/ошибка: показываем «Здесь пусто», но фильтр (поиск, категории, сортировка) остаётся доступным
+    comp.empty = function (er) {
+      var _this = this;
+      try { menuItems = Api.buildFilterMenu(object.sourceKey || object.url, object); } catch (e) { menuItems = []; }
+      var descr = typeof er === 'string' ? er : (object.search
+        ? 'Ничего не найдено по запросу «' + object.search + '»'
+        : Lampa.Lang.translate('empty_text_two'));
+      if (menuItems && menuItems.length) descr += '\nНажмите вправо - поиск и фильтры';
+      var empty = new Lampa.Empty({ descr: descr });
+      Lampa.Activity.all().forEach(function (active) {
+        if (_this.activity === active.activity) {
+          active.activity.render().find('.activity__body > div')[0].appendChild(empty.render(true));
+        }
+      });
+      this.start = function () {
+        Lampa.Controller.add('content', {
+          invisible: true,
+          toggle: function () { Lampa.Controller.clear(); },
+          left: function () { Lampa.Controller.toggle('menu'); },
+          right: function () { comp.filter(); },
+          enter: function () { comp.filter(); },
+          up: function () { Lampa.Controller.toggle('head'); },
+          back: function () { Lampa.Activity.backward(); }
+        });
+        Lampa.Controller.toggle('content');
+      };
+      this.activity.loader(false);
+      this.activity.toggle();
+    };
+
     comp.nextPageReuest = function (obj, resolve, reject) {
       Api.view(obj, resolve.bind(this), reject.bind(this));
     };
@@ -6337,6 +6748,20 @@
 
       card.onEnter = function () {
         Utils.hidePreview();
+        if (element && element.pisi_model) {
+          Lampa.Activity.push({
+            title: (Sources[element.source] ? Sources[element.source].name : '') + ' - ' + element.name,
+            url: element.source,
+            sourceKey: element.source,
+            cat: 'model/' + element.pisi_model,
+            plat: '',
+            sort: '',
+            search: '',
+            component: 'pisi_view_' + Defined.use_api,
+            page: 1
+          });
+          return;
+        }
         if (object.sourceKey === 'bookmarks' && roomKnownOffline(element)) {
           Lampa.Noty.show('Комната оффлайн или в привате');
           return;
