@@ -1571,18 +1571,64 @@
       x.send();
     },
     stop: function () {
-      var s = this.sess;
-      if (!s) return;
+      var list = (this.group || []).slice();
+      if (this.sess && list.indexOf(this.sess) < 0) list.push(this.sess);
+      this.group = [];
       this.sess = null;
-      s.dead = true;
-      clearTimeout(s.timer);
-      try { if (s.ms && s.ms.readyState === 'open') s.ms.endOfStream(); } catch (e) { }
-      try { URL.revokeObjectURL(s.url); } catch (e) { }
+      this.respawn = null;
+      list.forEach(function (s) {
+        s.dead = true;
+        clearTimeout(s.timer);
+        try { if (s.ms && s.ms.readyState === 'open') s.ms.endOfStream(); } catch (e) { }
+        try { URL.revokeObjectURL(s.url); } catch (e) { }
+      });
+    },
+    // при переключении качества новый MediaSource открывается, предыдущий гасим и заводим ему свежую ссылку
+    activate: function (sess) {
+      var self = this;
+      if (!self.group || self.group.indexOf(sess) < 0) return;
+      self.sess = sess;
+      self.group.slice().forEach(function (o) {
+        if (o === sess || o.dead || !o.opened) return;
+        o.dead = true;
+        clearTimeout(o.timer);
+        try { if (o.ms && o.ms.readyState === 'open') o.ms.endOfStream(); } catch (e) { }
+        try { URL.revokeObjectURL(o.url); } catch (e) { }
+        self.group.splice(self.group.indexOf(o), 1);
+        if (self.respawn) self.respawn(o.label);
+      });
+    },
+    // vars: [{ label, h, url (медиа-плейлист с psch/pkey), codecs }]; первым создаётся выбранное качество.
+    // Остальные - заготовки MediaSource: оживают только когда плеер их открывает (смена качества в меню плеера)
+    startVariants: function (vars, primaryUrl, success, error) {
+      var self = this, map = {}, byLabel = {}, urls = {}, primary = null, i;
+      self.stop();
+      var make = function (v, isPrimary) {
+        var u = null;
+        self.start(v.url, v.codecs, 2, function (x) { u = x; }, function (e) { if (isPrimary) error(e); }, { keep: true, label: v.label });
+        return u;
+      };
+      for (i = 0; i < vars.length; i++) {
+        byLabel[vars[i].label] = vars[i];
+        if (vars[i].url === primaryUrl) primary = vars[i];
+      }
+      if (!primary) primary = vars[0];
+      var pu = make(primary, true);
+      if (!pu) return;
+      urls[primary.label] = pu;
+      vars.forEach(function (v) { if (v !== primary) { var u = make(v, false); if (u) urls[v.label] = u; } });
+      vars.slice().sort(function (a, b) { return b.h - a.h; }).forEach(function (v) { if (urls[v.label]) map[v.label] = urls[v.label]; });
+      self.respawn = function (label) {
+        var v = byLabel[label]; if (!v) return;
+        var u = make(v, false);
+        if (u) map[label] = u;
+      };
+      success(pu, Object.keys(map).length > 1 ? map : {});
     },
     // playlistUrl - готовая ссылка на медиа-плейлист с psch/pkey; codecs - из мастера
-    start: function (playlistUrl, codecs, first, success, error) {
+    start: function (playlistUrl, codecs, first, success, error, opts) {
       var self = this;
-      self.stop();
+      if (!opts || !opts.keep) self.stop();
       var MS = window.MediaSource || window.WebKitMediaSource;
       if (!MS) { error('MediaSource не поддерживается на этом устройстве'); return; }
       var mime = 'video/mp4; codecs="' + codecs + '"';
@@ -1590,7 +1636,9 @@
 
       var ms = new MS();
       var sess = { ms: ms, url: URL.createObjectURL(ms), dead: false, timer: 0, seen: {}, queue: [], sb: null, offsetSet: false, vt: null, fails: 0 };
-      self.sess = sess;
+      if (!opts || !opts.keep || !self.sess) self.sess = sess;
+      sess.label = opts && opts.label;
+      if (opts && opts.keep) { (self.group = self.group || []).push(sess); }
 
       var pump = function () {
         var sb = sess.sb;
@@ -1623,7 +1671,8 @@
       };
 
       var poll = function (initDone) {
-        if (sess.dead || ms.readyState !== 'open') { self.stop(); return; }
+        if (sess.dead) return;
+        if (ms.readyState !== 'open') { if (self.group && self.group.length) { sess.dead = true; return; } self.stop(); return; }
         fetchText(playlistUrl, function (txt) {
           if (sess.dead) return;
           var pl = self.parse(txt || '');
@@ -1635,6 +1684,7 @@
           var left = fresh.length;
           var results = [];
           var done = function () {
+            if (sess.dead) return;
             if (!sess.sd) { sess.sd = 1; self.dbg('сегментов скачано: ' + results.length); }
             results.sort(function (a, b) { return a.i - b.i; });
             results.forEach(function (r) { sess.queue.push({ media: true, data: r.d }); });
@@ -1648,6 +1698,7 @@
               function (st) { if (!sess.sf) { sess.sf = 1; self.dbg('сегмент не скачался: ' + st); } if (--left === 0) done(); });
           });
         }, function () {
+          if (sess.dead) return;
           if (++sess.fails > 8) self.stop(); else sess.timer = setTimeout(function () { poll(true); }, 1500);
         }, { 'Accept': '*/*' });
       };
@@ -1655,6 +1706,8 @@
       ms.addEventListener('sourceopen', function () {
         if (sess.dead || sess.sb) return;
         self.dbg('sourceopen');
+        sess.opened = true;
+        self.activate(sess);
         fetchText(playlistUrl, function (txt) {
           var pl = self.parse(txt || '');
           if (!pl.init) { self.dbg('нет init в плейлисте'); self.stop(); return; }
@@ -2982,11 +3035,151 @@
         { title: 'По зрителям', value: 'viewersRating' },
         { title: 'Рейтинг', value: 'stripRanking' }
       ],
-      categories: [
+      // Пол - это primaryTag запроса (параметр plat), категории - теги (filterGroupTags). Группы показываются отдельными кнопками фильтра
+      platformsTitle: 'Пол',
+      platforms: [
         { title: 'Девушки', slug: 'girls' },
         { title: 'Пары', slug: 'couples' },
         { title: 'Парни', slug: 'men' },
         { title: 'Трансы', slug: 'trans' }
+      ],
+      categories: [{ title: 'Все', slug: '' }],
+      catGroups: [
+        { title: 'Фетиши и кинки', items: [
+            { title: 'БДСМ', slug: 'subcultureBdsm' },
+            { title: 'Беременные', slug: 'specificPregnant' },
+            { title: 'Госпожи', slug: 'subcultureMistresses' },
+            { title: 'Джинсы', slug: 'specificJeans' },
+            { title: 'Каблуки', slug: 'heels' },
+            { title: 'Кожа', slug: 'leather' },
+            { title: 'Корсет', slug: 'corset' },
+            { title: 'Куколд', slug: 'subcultureCuckold' },
+            { title: 'Курение', slug: 'doSmoking' },
+            { title: 'Латекс', slug: 'latex' },
+            { title: 'Нейлон', slug: 'nylon' },
+            { title: 'Нижнее бельё', slug: 'lingerie' },
+            { title: 'Пирсинг', slug: 'specificsPiercing' },
+            { title: 'Рейтинг члена', slug: 'cockRating' },
+            { title: 'Спортивная форма', slug: 'specificSportGear' },
+            { title: 'Татуировки', slug: 'specificsTattoos' },
+            { title: 'Фут-фетиш', slug: 'doFootFetish' }
+          ] },
+        { title: 'Особенности', items: [
+          { title: 'Субкультуры', items: [
+            { title: 'Аниме-девушки', slug: 'subcultureAnime' },
+            { title: 'Ботанички', slug: 'subcultureNerds' },
+            { title: 'Геймерши', slug: 'subcultureGamers' },
+            { title: 'Гламур', slug: 'subcultureGlamour' },
+            { title: 'Готы', slug: 'subcultureGoth' },
+            { title: 'Домохозяйки', slug: 'subcultureHousewives' },
+            { title: 'Квир-девушки', slug: 'specificQueer' },
+            { title: 'Кейпоп', slug: 'subcultureKpop' },
+            { title: 'Клубные девушки', slug: 'subcultureClubber' },
+            { title: 'Панкушки', slug: 'subculturePunks' },
+            { title: 'Романтика', slug: 'subcultureRomantic' },
+            { title: 'Студентки', slug: 'subcultureStudent' },
+            { title: 'Томбои', slug: 'specificTomboy' },
+            { title: 'Фитоняшки', slug: 'subcultureGymBabe' },
+            { title: 'Эмо', slug: 'subcultureEmo' },
+            { title: 'E-girl', slug: 'subcultureEgirl' }
+          ] },
+          { title: 'Трансляция', items: [
+            { title: 'Записываемое', slug: 'autoTagRecordablePublic' },
+            { title: 'Мобильные стримы', slug: 'mobile' },
+            { title: 'HD', slug: 'autoTagHd' },
+            { title: 'VR-камеры', slug: 'autoTagVr' }
+          ] },
+          { title: 'Игрушки', items: [
+            { title: 'Kiiroo', slug: 'autoTagKiiroo' },
+            { title: 'Lovense', slug: 'autoTagLovense' },
+            { title: 'The Handy', slug: 'autoTagHandy' }
+          ] }
+        ] },
+        { title: 'Регионы', items: [
+          { title: 'Языки и страны', items: [
+            { title: 'Русскоязычные', slug: 'tagLanguageRussianSpeaking' },
+            { title: 'Украиноязычные', slug: 'tagLanguageUkrainian' },
+            { title: 'Бенгалоязычные', slug: 'tagLanguageBengali' },
+            { title: 'Каннадоязычные', slug: 'tagLanguageKannada' },
+            { title: 'Малаяламоязычные', slug: 'tagLanguageMalayalam' },
+            { title: 'Маратхиязычные', slug: 'tagLanguageMarathi' },
+            { title: 'Панджабиязычные', slug: 'tagLanguagePunjabi' },
+            { title: 'Тамилоязычные', slug: 'tagLanguageTamil' },
+            { title: 'Телугуязычные', slug: 'tagLanguageTelugu' },
+            { title: 'Хиндиязычные', slug: 'tagLanguageHindi' }
+          ] },
+          { title: 'Африка', items: [
+            { title: 'Малагасийки', slug: 'tagLanguageMalagasy' },
+            { title: 'Марокканки', slug: 'tagLanguageMoroccan' },
+            { title: 'Нигерийки', slug: 'tagLanguageNigerian' },
+            { title: 'Южноафриканки', slug: 'tagLanguageSouthAfrican' }
+          ] },
+          { title: 'Ближний Восток', items: [
+            { title: 'Арабки', slug: 'ethnicityMiddleEastern' },
+            { title: 'Израильтянки', slug: 'tagLanguageIsraeli' },
+            { title: 'Турчанки', slug: 'tagLanguageTurkish' }
+          ] }
+        ] },
+        { title: 'Внешность', items: [
+          { title: 'Возраст', items: [
+            { title: 'Тинейджеры 18+', slug: 'ageTeen' },
+            { title: 'Молодые', slug: 'ageYoung' },
+            { title: 'MILF', slug: 'ageMilf' },
+            { title: 'Зрелые', slug: 'ageMature' },
+            { title: 'Пожилые', slug: 'ageOld' }
+          ] },
+          { title: 'Этничность', items: [
+            { title: 'Азиатки', slug: 'ethnicityAsian' },
+            { title: 'Эбони', slug: 'ethnicityEbony' },
+            { title: 'Индианки', slug: 'ethnicityIndian' },
+            { title: 'Латинки', slug: 'ethnicityLatino' },
+            { title: 'Мулатки', slug: 'ethnicityMultiracial' },
+            { title: 'Белые', slug: 'ethnicityWhite' },
+            { title: 'Арабки', slug: 'ethnicityMiddleEastern' }
+          ] },
+          { title: 'Телосложение', items: [
+            { title: 'Миниатюрные', slug: 'bodyTypePetite' },
+            { title: 'Спортивные', slug: 'bodyTypeAthletic' },
+            { title: 'Средние', slug: 'bodyTypeMedium' },
+            { title: 'Пышные', slug: 'bodyTypeCurvy' },
+            { title: 'BBW', slug: 'bodyTypeBBW' }
+          ] },
+          { title: 'Цвет волос', items: [
+            { title: 'Блондинки', slug: 'hairColorBlonde' },
+            { title: 'Шатенки', slug: 'hairColorBrown' },
+            { title: 'Брюнетки', slug: 'hairColorBlack' },
+            { title: 'Рыжие', slug: 'hairColorRed' },
+            { title: 'Цветные', slug: 'hairColorColorful' }
+          ] },
+          { title: 'Особенности тела', items: [
+            { title: 'Большая грудь', slug: 'specificsBigTits' },
+            { title: 'Маленькая грудь', slug: 'specificSmallTits' },
+            { title: 'Большая попа', slug: 'specificsBigAss' },
+            { title: 'Волосатые', slug: 'specificsHairy' },
+            { title: 'Бритые', slug: 'specificShaven' }
+          ] }
+        ] },
+        { title: 'Действия', items: [
+            { title: 'Анал', slug: 'doAnal' },
+            { title: 'Анальные игрушки', slug: 'doAnalToys' },
+            { title: 'Минет', slug: 'doBlowjob' },
+            { title: 'Глубокий минет', slug: 'doDeepThroat' },
+            { title: 'Сквирт', slug: 'doSquirt' },
+            { title: 'Мастурбация', slug: 'doMasturbation' },
+            { title: 'Стриптиз', slug: 'doStriptease' },
+            { title: 'Эротический танец', slug: 'doEroticDance' },
+            { title: 'Тверк', slug: 'doTwerk' },
+            { title: 'Масляное шоу', slug: 'doOilShow' },
+            { title: 'Фингеринг', slug: 'doFingering' },
+            { title: 'Секс-игрушки', slug: 'doSexToys' },
+            { title: 'Ролевые игры', slug: 'doRolePlay' },
+            { title: 'Косплей', slug: 'doCosplay' },
+            { title: 'Массаж', slug: 'doMassage' },
+            { title: 'Душ', slug: 'doShower' },
+            { title: 'Фистинг', slug: 'doFisting' },
+            { title: 'Фут-джоб', slug: 'doFootjob' },
+            { title: 'Групповое шоу', slug: 'groupShow' }
+          ] }
       ],
       apiHdrs: { 'Accept': 'application/json, text/plain, */*', 'Front-Version': '12.2.8' },
       makeList: function (models, q) {
@@ -3009,7 +3202,8 @@
         });
         return list;
       },
-      postJson: function (url, body, success, error) {
+      postJson: function (url, body, extra, success, error) {
+        if (extra) for (var k in extra) body[k] = extra[k];
         var req = new Lampa.Reguest();
         req.native(url, function (res) {
           try { success(typeof res === 'string' ? JSON.parse(res) : res); } catch (e) { error(e); }
@@ -3022,7 +3216,9 @@
       loadList: function (params, success, error) {
         var self = this;
         var page = params.page || 1;
-        var tag = params.cat || 'girls';
+        var isGender = /^(girls|couples|men|trans)$/.test(params.cat || '');
+        var tag = params.plat || (isGender ? params.cat : 'girls');
+        var subTag = (!isGender && params.cat) ? params.cat : '';
         var sort = params.sort || 'viewersRating';
         var q = (params.search || '').toLowerCase();
         var offset = self.perPage * (page - 1);
@@ -3046,13 +3242,14 @@
             removeShows: false, recInFeatured: false, favoriteIds: [], watchedIds: [],
             limit: self.perPage, offset: offset, primaryTag: tag, sortBy: sort,
             nic: true, byw: false, iem: true, ctryTop: true, gwb: true
-          }, function (json) {
+          }, subTag ? { filterGroupTags: [[subTag]], parentTag: subTag } : null, function (json) {
             if (!finish(json)) error();
           }, error);
         };
 
         var url = self.baseUrl + '/api/front/models?limit=' + self.perPage + '&offset=' + offset +
-          '&primaryTag=' + encodeURIComponent(tag) + '&sortBy=' + encodeURIComponent(sort);
+          '&primaryTag=' + encodeURIComponent(tag) + '&sortBy=' + encodeURIComponent(sort) +
+          (subTag ? '&filterGroupTags=' + encodeURIComponent(JSON.stringify([[subTag]])) + '&parentTag=' + encodeURIComponent(subTag) : '');
         fetchJson(url, function (json) {
           if (!finish(json)) viaPost();
         }, viaPost, self.apiHdrs);
@@ -3068,8 +3265,9 @@
           var km = /#EXT-X-MOUFLON:PSCH:v2:(\S+)/.exec(txt);
           if (km) key = km[1];
           if (!key) { error('Stripchat: нет ключа плейлиста'); return; }
-          var want = parseInt(Lampa.Storage.get('pisi_sc_quality', '480'), 10) || 480;
-          var lines = txt.split(/\r?\n/), best = null;
+          var wantRaw = String(Lampa.Storage.get('pisi_sc_quality', 'max') || 'max');
+          var want = wantRaw === 'max' ? 100000 : (parseInt(wantRaw, 10) || 100000);
+          var lines = txt.split(/\r?\n/), best = null, allVars = [];
           for (var i = 0; i < lines.length; i++) {
             if (lines[i].indexOf('#EXT-X-STREAM-INF') !== 0) continue;
             var uri = (lines[i + 1] || '').trim();
@@ -3078,6 +3276,7 @@
             var h = rs ? Math.min(parseInt(rs[1], 10), parseInt(rs[2], 10)) : 0;
             var cd = /CODECS="([^"]+)"/.exec(lines[i]);
             var cand = { url: uri, h: h, codecs: cd ? cd[1] : 'avc1.4d601f,mp4a.40.2' };
+            allVars.push(cand);
             // ближайшее к выбранному качество, при равенстве - то, что не выше
             if (!best || Math.abs(h - want) < Math.abs(best.h - want) || (Math.abs(h - want) === Math.abs(best.h - want) && h < best.h)) best = cand;
           }
@@ -3091,7 +3290,14 @@
             var go = function () {
               var pl = ScLive.parse(pt);
               if (!pl.init || !pl.segs.length) { error('Стрим оффлайн или приватный'); return; }
-              ScLive.start(plUrl, best.codecs, 2, success, error);
+              var seenH = {}, vars = [];
+              allVars.forEach(function (c) {
+                var lb = c.h ? c.h + 'p' : 'Auto';
+                if (seenH[lb]) return;
+                seenH[lb] = true;
+                vars.push({ label: lb, h: c.h, codecs: c.codecs, url: c.url + (c.url.indexOf('?') < 0 ? '?' : '&') + 'psch=v2&pkey=' + encodeURIComponent(key) });
+              });
+              ScLive.startVariants(vars, plUrl, success, error);
             };
             if (!raw.length) { go(); return; }
             ScLive.hash = null;
@@ -5840,13 +6046,19 @@
       var catTitle = function (catSlug, platSlug) {
         var parts = [];
         (src.categories || []).forEach(function (c) { if (catSlug && c.slug === catSlug) parts.push(c.title); });
+        (function walk(list) {
+          (list || []).forEach(function (c) {
+            if (c.items) walk(c.items);
+            else if (catSlug && c.slug === catSlug) parts.push(c.title);
+          });
+        })(src.catGroups);
         (src.platforms || []).forEach(function (c) { if (platSlug && c.slug === platSlug) parts.push(c.title); });
         return src.name + (parts.length ? ' - ' + parts.join(' + ') : '');
       };
 
       if (src.platforms && src.platforms.length) {
         menu.push({
-          title: 'Платформа',
+          title: src.platformsTitle || 'Платформа',
           submenu: src.platforms.map(function (c) {
             return {
               title: c.title,
@@ -5881,6 +6093,30 @@
               }
             };
           })
+        });
+      }
+
+      // Группы категорий (например «Фетиши и кинки») - отдельные кнопки, внутри могут быть подгруппы
+      if (src.catGroups && src.catGroups.length) {
+        var build = function (list) {
+          return list.map(function (c) {
+            if (c.items) return { title: c.title, submenu: build(c.items) };
+            return {
+              title: c.title,
+              selected: currentParams.cat === c.slug,
+              params: {
+                sourceKey: sourceKey,
+                cat: c.slug,
+                plat: currentParams.plat || '',
+                sort: currentParams.sort || '',
+                search: '',
+                title: catTitle(c.slug, currentParams.plat)
+              }
+            };
+          });
+        };
+        src.catGroups.forEach(function (g) {
+          menu.push({ title: g.title, submenu: build(g.items) });
         });
       }
 
@@ -6160,27 +6396,32 @@
         },
         onSelect: function (a) {
           if (a.submenu) {
-            Lampa.Select.show({
-              title: a.title,
-              items: a.submenu,
-              onBack: function () {
-                comp.filter();
-              },
-              onSelect: function (b) {
-                var p = b.params;
-                Lampa.Activity.push({
-                  title: p.title,
-                  url: p.sourceKey,
-                  sourceKey: p.sourceKey,
-                  cat: p.cat,
-                  plat: p.plat,
-                  sort: p.sort,
-                  search: p.search,
-                  component: 'pisi_view_' + Defined.use_api,
-                  page: 1
-                });
-              }
-            });
+            var showSub = function (title, list, back) {
+              Lampa.Select.show({
+                title: title,
+                items: list,
+                onBack: back,
+                onSelect: function (b) {
+                  if (b.submenu) {
+                    showSub(b.title, b.submenu, function () { showSub(title, list, back); });
+                    return;
+                  }
+                  var p = b.params;
+                  Lampa.Activity.push({
+                    title: p.title,
+                    url: p.sourceKey,
+                    sourceKey: p.sourceKey,
+                    cat: p.cat,
+                    plat: p.plat,
+                    sort: p.sort,
+                    search: p.search,
+                    component: 'pisi_view_' + Defined.use_api,
+                    page: 1
+                  });
+                }
+              });
+            };
+            showSub(a.title, a.submenu, function () { comp.filter(); });
           } else {
             comp.filter();
           }
@@ -6396,6 +6637,27 @@
         field: {
           name: 'Карточек в ряд',
           description: 'Размер карточек в списках: ширина экрана делится поровну, без промежутков'
+        }
+      });
+
+      Lampa.SettingsApi.addParam({
+        component: 'pisi',
+        param: {
+          name: 'pisi_sc_quality',
+          type: 'select',
+          values: {
+            'max': 'Максимальное',
+            '1080': '1080p',
+            '720': '720p',
+            '480': '480p',
+            '360': '360p',
+            '240': '240p'
+          },
+          "default": 'max'
+        },
+        field: {
+          name: 'Stripchat: качество',
+          description: 'Берётся ближайшее из доступных у модели. Если лагает - выбери ниже'
         }
       });
 
