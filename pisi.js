@@ -813,6 +813,113 @@
     } catch (e) { }
   }
 
+  // ===== Закладки: статус комнат (online/offline) и свежее превью =====
+  var roomStatusCache = {};
+  var roomQueue = [], roomActive = 0;
+
+  function roomUser(element) {
+    if (!element) return '';
+    if (element.username) return String(element.username);
+    if (element.source === 'chaturbate') return String(element.video || '');
+    return String(element.name || '').replace(/\s*[(—].*$/, '');
+  }
+  function roomKey(element) { return (element.source || '') + ':' + (roomUser(element) || element.video || ''); }
+
+  function roomPump() {
+    while (roomActive < 3 && roomQueue.length) {
+      (function (job) {
+        var done = false;
+        roomActive++;
+        var fin = function () { if (done) return; done = true; roomActive--; roomPump(); };
+        setTimeout(fin, 20000);
+        try { job(fin); } catch (e) { fin(); }
+      })(roomQueue.shift());
+    }
+  }
+
+  function ensureLiveStyle() {
+    if (typeof document === 'undefined' || !document.head || document.getElementById('pisi-live-style')) return;
+    var st = document.createElement('style');
+    st.id = 'pisi-live-style';
+    st.textContent = '.pisi-live-badge{position:absolute;right:0.4em;top:0.4em;padding:0.2em 0.55em;border-radius:0.4em;' +
+      'background:rgba(90,90,90,0.85);color:#fff;font-size:0.75em;line-height:1.3;font-weight:700;white-space:nowrap;' +
+      'pointer-events:none;z-index:3;}' +
+      '.pisi-live-badge.on{background:rgba(30,160,70,0.92);}' +
+      '.pisi-live-badge.off{background:rgba(200,45,45,0.92);}' +
+      '.card__view.pisi-has-live .pisi-src-badge{max-width:52%;}' +
+      '.card.pisi-room-off .card__img{filter:grayscale(1) !important;opacity:0.45 !important;}';
+    document.head.appendChild(st);
+  }
+
+  function applyRoomStatus(el, state, tries) {
+    try {
+      var $card = $(el);
+      var $view = $card.find('.card__view').first();
+      if (!$view.length) {
+        if ((tries || 0) < 4) setTimeout(function () { applyRoomStatus(el, state, (tries || 0) + 1); }, 150);
+        return;
+      }
+      var $b = $view.find('.pisi-live-badge');
+      if (!state) { $b.remove(); $view.removeClass('pisi-has-live'); $card.removeClass('pisi-room-off'); return; }
+      if (!$b.length) { $b = $('<div class="pisi-live-badge"></div>'); $view.append($b); $view.addClass('pisi-has-live'); }
+      $b.attr('class', 'pisi-live-badge' + (state === 'on' ? ' on' : state === 'off' ? ' off' : ''));
+      $b.text(state === 'on' ? 'ONLINE' : state === 'off' ? 'OFFLINE' : '…');
+      $card.toggleClass('pisi-room-off', state === 'off');
+    } catch (e) { }
+  }
+
+  // Подменяем превью только после успешной загрузки новой картинки - иначе остаётся старая
+  function swapRoomPicture(el, url, element) {
+    if (!url || typeof Image === 'undefined') return;
+    var im = new Image();
+    im.onload = function () {
+      try {
+        $(el).find('img').each(function () { this.src = url; });
+        if (element.picture !== url) {
+          element.picture = url;
+          var list = Lampa.Storage.get('pisi_bookmarks_list', []);
+          var changed = false;
+          list.forEach(function (b) { if (b.video === element.video && b.source === element.source) { b.picture = url; changed = true; } });
+          if (changed) Lampa.Storage.set('pisi_bookmarks_list', list);
+        }
+      } catch (e) { }
+    };
+    im.src = url;
+  }
+
+  function trackRoom(card, element) {
+    try {
+      var src = Sources[element && element.source];
+      if (!src || !src.roomStatus) return;
+      var el = card && card.render ? card.render() : card;
+      if (!el) return;
+      ensureLiveStyle();
+      var key = roomKey(element), c = roomStatusCache[key];
+      if (c && Date.now() - c.t < 90000) {
+        applyRoomStatus(el, c.online ? 'on' : 'off');
+        if (c.picture) swapRoomPicture(el, c.picture, element);
+        return;
+      }
+      applyRoomStatus(el, 'check');
+      roomQueue.push(function (fin) {
+        src.roomStatus(element, function (r) {
+          fin();
+          if (!r) { applyRoomStatus(el, null); return; }
+          roomStatusCache[key] = { t: Date.now(), online: !!r.online, picture: r.picture || '' };
+          applyRoomStatus(el, r.online ? 'on' : 'off');
+          if (r.picture) swapRoomPicture(el, r.picture, element);
+        });
+      });
+      roomPump();
+    } catch (e) { }
+  }
+
+  // true, если недавняя проверка показала, что комната оффлайн
+  function roomKnownOffline(element) {
+    var c = roomStatusCache[roomKey(element)];
+    return !!(c && c.online === false && Date.now() - c.t < 90000);
+  }
+
   function ensureGridStyles() {
     if (typeof document === 'undefined' || !document.head || document.getElementById('pisi-grid-style')) return;
     var css = '';
@@ -2456,6 +2563,15 @@
         }, function () {
           error('Ошибка получения стрима Chaturbate');
         });
+      },
+      // Статус комнаты для закладок: online/offline + свежее превью
+      roomStatus: function (element, cb) {
+        var u = String(element.video || '');
+        if (!u) { cb(null); return; }
+        fetchJson('https://chaturbate.com/api/chatvideocontext/' + encodeURIComponent(u) + '/', function (d) {
+          var on = !!(d && d.hls_source && (!d.room_status || d.room_status === 'public'));
+          cb({ online: on, picture: 'https://roomimg.stream.highwebmedia.com/ri/' + encodeURIComponent(u) + '.jpg?t=' + Math.floor(Date.now() / 60000) });
+        }, function () { cb(null); });
       }
     },
 
@@ -2611,6 +2727,16 @@
         }, function () {
           error('Ошибка получения стрима Cam4');
         });
+      },
+      roomStatus: function (element, cb) {
+        var user = element.username || String(element.name || '').replace(/\s*[(—].*$/, '');
+        if (!user) { cb(null); return; }
+        fetchJson('https://www.cam4.com/rest/v1.0/profile/' + encodeURIComponent(user) + '/streamInfo', function (d) {
+          cb({
+            online: !!(d && (d.edgeURL || d.cdnURL)),
+            picture: 'https://snapshots.xcdnpro.com/thumbnails/' + encodeURIComponent(user) + '?t=' + Math.floor(Date.now() / 60000)
+          });
+        }, function () { cb(null); });
       }
     },
 
@@ -2751,26 +2877,45 @@
       },
       // Ищет комнату по нику и возвращает её ТЕКУЩИЙ видеосервер (live-edgeNN / live-edge-usNN).
       // Хост в сохранённой ссылке (закладки, история) устаревает: комната переезжает на другой сервер и старый даёт 404
-      findHost: function (user, cb) {
+      findModel: function (user, cb) {
         var self = this;
         var tabs = ['female', 'male', 'couples', 'trans'], i = 0;
         var low = String(user).toLowerCase();
         (function next() {
-          if (i >= tabs.length) { cb(''); return; }
+          if (i >= tabs.length) { cb(null); return; }
           var url = self.baseUrl + '/tools/listing_v3.php?livetab=' + tabs[i++] +
             '&is_mobile=true&limit=36&offset=0&model_search%5Bdisplay_name%5D%5Btext%5D=' + encodeURIComponent(user) + '&_online_filter=0';
           fetchJson(url, function (json) {
             var models = json && (json.models || (json.data && json.data.models)) || [];
             for (var k = 0; k < models.length; k++) {
               var m = models[k];
-              if (m && String(m.username).toLowerCase() === low) {
-                var host = self.edgeHost(m);
-                if (host) { cb(host); return; }
-              }
+              if (m && String(m.username).toLowerCase() === low && self.edgeHost(m)) { cb(m); return; }
             }
             next();
           }, next, self.hdrs);
         })();
+      },
+      findHost: function (user, cb) {
+        var self = this;
+        self.findModel(user, function (m) { cb(m ? self.edgeHost(m) : ''); });
+      },
+      roomStatus: function (element, cb) {
+        var self = this;
+        var user = element.username || '';
+        if (!user) {
+          var um = /stream_([^\/]+)\/playlist/.exec(element.video || '');
+          if (um) user = um[1];
+        }
+        if (!user) { cb(null); return; }
+        self.findModel(user, function (m) {
+          var host = m ? self.edgeHost(m) : '';
+          var master = host ? self.hlsUrl(host, user) : (element.video || '');
+          var pic = m ? self.thumbUrl(m) : '';
+          if (!/^https?:\/\//i.test(master)) { cb({ online: false, picture: pic }); return; }
+          fetchText(master, function (txt) {
+            cb({ online: !!(txt && txt.indexOf('#EXTM3U') !== -1), picture: pic });
+          }, function () { cb({ online: false, picture: pic }); }, { 'Accept': '*/*' });
+        });
       },
       getVideoUrl: function (element, success, error) {
         var self = this;
@@ -2961,13 +3106,29 @@
         }, function () {
           error('Ошибка получения стрима Stripchat');
         }, { 'Accept': '*/*' });
+      },
+      roomStatus: function (element, cb) {
+        var self = this;
+        var id = String(element.video || '');
+        if (!/^\d+$/.test(id)) { cb(null); return; }
+        var master = 'https://edge-hls.doppiocdn.media/hls/' + id + '/master/' + id + '_auto.m3u8?playlistType=lowLatency';
+        fetchText(master, function (txt) {
+          var on = !!(txt && txt.indexOf('#EXTM3U') !== -1);
+          var user = element.username || String(element.name || '').replace(/\s*\(.*$/, '');
+          if (!user) { cb({ online: on }); return; }
+          fetchJson(self.baseUrl + '/api/front/v2/models/username/' + encodeURIComponent(user) + '/cam', function (j) {
+            var u = j && j.user && j.user.user || {};
+            var ts = u.snapshotTimestamp || u.popularSnapshotTimestamp;
+            cb({ online: on, picture: ts ? 'https://img.doppiocdn.media/snapshot/' + id + '/' + ts : '' });
+          }, function () { cb({ online: on }); }, self.apiHdrs);
+        }, function () { cb({ online: false }); }, { 'Accept': '*/*' });
       }
     },
 
     // PrivateShow.cam - архив записей веб-камер. Страница видео содержит iframe MixDrop (mxdrop),
     // в нём упакованный скрипт (p,a,c,k,e,d) с прямой ссылкой MDCore.wurl на mp4
     privateshow: {
-      name: 'PrivateShow · записи',
+      name: 'PrivateShow (записи)',
       baseUrl: 'https://privateshow.cam',
       categories: [
         { title: 'Все', slug: '' },
@@ -3072,7 +3233,7 @@
     // Archivebate - архив записей камер. Списки грузит Livewire (GET страницы -> POST /livewire/message/<имя> с wire:init),
     // видео - iframe MixDrop на странице /watch/ID
     archivebate: {
-      name: 'Archivebate · записи',
+      name: 'Archivebate (записи)',
       baseUrl: 'https://archivebate.com',
       sorts: [
         { title: 'Новое', value: 'recent' },
@@ -5917,12 +6078,17 @@
     comp.cardRender = function (obj, element, card) {
       attachImageRetry(card, element);
       if (object.sourceKey === 'bookmarks' || object.sourceKey === 'history') addSourceBadge(card, element);
+      if (object.sourceKey === 'bookmarks') trackRoom(card, element);
       card.onMenu = function (target, card_data) {
         return Utils.menu(target, card_data);
       };
 
       card.onEnter = function () {
         Utils.hidePreview();
+        if (object.sourceKey === 'bookmarks' && roomKnownOffline(element)) {
+          Lampa.Noty.show('Комната оффлайн или в привате');
+          return;
+        }
         Utils.play(element);
       };
 
