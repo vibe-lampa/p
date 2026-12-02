@@ -366,6 +366,9 @@
           doRequest(0, CORS_PROXY + encodeURIComponent(url), true);
         } else if (attempt < 2 && !(viaFallback && is103(e))) {
           setTimeout(function () { doRequest(attempt + 1, target, viaFallback); }, 500);
+        } else if (!viaFallback && canFallback) {
+          // прямой запрос не прошёл все попытки (например, «Нет подключения к сети» - сайт режется на уровне сети): последняя попытка через прокси
+          doRequest(0, CORS_PROXY + encodeURIComponent(url), true);
         } else if (error) {
           error(e);
         }
