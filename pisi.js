@@ -1546,14 +1546,30 @@
       return out;
     },
     // Mouflon-плейлист -> { init, segs:[url], target }
-    parse: function (txt) {
+    // абсолютный URL из относительного (base - адрес плейлиста)
+    abs: function (u, base) {
+      if (/^https?:\/\//i.test(u)) return u;
+      var b = String(base).split('#')[0].split('?')[0];
+      if (u.charAt(0) === '/') {
+        var o = /^(https?:\/\/[^\/]+)/.exec(b);
+        return (o ? o[1] : '') + u;
+      }
+      return b.slice(0, b.lastIndexOf('/') + 1) + u;
+    },
+    // base задан - «plain»-режим (CamSoda): обычный fMP4-плейлист без Mouflon, сегменты - просто строки с URI
+    parse: function (txt, base) {
       var lines = txt.split(/\r?\n/), pending = '', segs = [], init = '', target = 2;
       for (var i = 0; i < lines.length; i++) {
         var l = lines[i];
         var m = /^#EXT-X-MAP:URI="([^"]+)"/.exec(l);
-        if (m) { init = m[1]; continue; }
+        if (m) { init = base ? this.abs(m[1], base) : m[1]; continue; }
         m = /^#EXT-X-TARGETDURATION:(\d+)/.exec(l);
         if (m) { target = parseInt(m[1], 10) || 2; continue; }
+        if (base) {
+          l = l.trim();
+          if (l && l.charAt(0) !== '#') segs.push(this.abs(l, base));
+          continue;
+        }
         if (l.indexOf('#EXT-X-MOUFLON:URI:') === 0) { pending = this.decUri(l.slice(19).trim(), this.hash); continue; }
         if (l.indexOf('#EXT-X-PART:') === 0) { pending = ''; continue; }
         if (l && l.charAt(0) !== '#') {
@@ -1610,7 +1626,7 @@
       self.stop();
       var make = function (v, isPrimary) {
         var u = null;
-        self.start(v.url, v.codecs, 2, function (x) { u = x; }, function (e) { if (isPrimary) error(e); }, { keep: true, label: v.label });
+        self.start(v.url, v.codecs, 2, function (x) { u = x; }, function (e) { if (isPrimary) error(e); }, { keep: true, label: v.label, plain: v.plain });
         return u;
       };
       for (i = 0; i < vars.length; i++) {
@@ -1643,6 +1659,7 @@
       var sess = { ms: ms, url: URL.createObjectURL(ms), dead: false, timer: 0, seen: {}, queue: [], sb: null, offsetSet: false, vt: null, fails: 0 };
       if (!opts || !opts.keep || !self.sess) self.sess = sess;
       sess.label = opts && opts.label;
+      sess.plain = !!(opts && opts.plain);
       if (opts && opts.keep) { (self.group = self.group || []).push(sess); }
 
       var pump = function () {
@@ -1680,7 +1697,7 @@
         if (ms.readyState !== 'open') { if (self.group && self.group.length) { sess.dead = true; return; } self.stop(); return; }
         fetchText(playlistUrl, function (txt) {
           if (sess.dead) return;
-          var pl = self.parse(txt || '');
+          var pl = self.parse(txt || '', sess.plain ? playlistUrl : '');
           if (!pl.segs.length) { if (++sess.fails > 8) self.stop(); else sess.timer = setTimeout(function () { poll(true); }, 1000); return; }
           sess.fails = 0;
           var fresh = pl.segs.filter(function (u) { return !sess.seen[u]; });
@@ -1714,7 +1731,7 @@
         sess.opened = true;
         self.activate(sess);
         fetchText(playlistUrl, function (txt) {
-          var pl = self.parse(txt || '');
+          var pl = self.parse(txt || '', sess.plain ? playlistUrl : '');
           if (!pl.init) { self.dbg('нет init в плейлисте'); self.stop(); return; }
           self.bin(pl.init, function (initData) {
             if (sess.dead) return;
@@ -3333,6 +3350,583 @@
             cb({ online: on, picture: ts ? 'https://img.doppiocdn.media/snapshot/' + id + '/' + ts : '' });
           }, function () { cb({ online: on }); }, self.apiHdrs);
         }, function () { cb({ online: false }); }, { 'Accept': '*/*' });
+      }
+    },
+
+    // CamSoda - live-камеры. Список: JSON API /api/v1/browse/react/... (запасной путь - __PRELOADED_STATE__ из HTML страницы сайта).
+    // Стрим: /api/v1/chat/react/<ник> (запасной путь - состояние страницы модели) -> edge + stream_name + token -> LL-HLS (fMP4).
+    // Играется через MediaSource (ScLive в режиме plain, без Mouflon); если MediaSource нет - прямой HLS
+    camsoda: {
+      name: 'CamSoda (Live)',
+      baseUrl: 'https://www.camsoda.com',
+      perPage: 98,
+      sorts: [
+        { title: 'Популярные', value: '' },
+        { title: 'Новые', value: 'new' }
+      ],
+      // Пол - раздел сайта (girls/couples/men/trans), категории - теги (catGroups). Группы показываются отдельными кнопками фильтра
+      platformsTitle: 'Пол',
+      platforms: [
+        { title: 'Девушки', slug: 'girls' },
+        { title: 'Пары', slug: 'couples' },
+        { title: 'Парни', slug: 'men' },
+        { title: 'Трансы', slug: 'trans' }
+      ],
+      categories: [{ title: 'Все', slug: '' }],
+      catGroups: [
+        { title: 'Этническая принадлежность', items: [
+          { title: 'Арабки', slug: 'arab' },
+          { title: 'Азиатки', slug: 'asian' },
+          { title: 'Эбони', slug: 'ebony' },
+          { title: 'Индианки', slug: 'indian' },
+          { title: 'Латиночки', slug: 'latina' },
+          { title: 'Белые', slug: 'white' }
+        ] },
+        { title: 'Тип телосложения', items: [
+          { title: 'Спортивные', slug: 'athletic' },
+          { title: 'Среднее телосложение', slug: 'average' },
+          { title: 'BBW', slug: 'bbw' },
+          { title: 'Полненькие', slug: 'chubby' },
+          { title: 'Мускулы', slug: 'muscle' },
+          { title: 'Миниатюрные', slug: 'petite' },
+          { title: 'Рельефное тело', slug: 'shredded' },
+          { title: 'Стройные (skinny)', slug: 'skinny' },
+          { title: 'Пышные', slug: 'thick' },
+          { title: 'Стройные (thin)', slug: 'thin' }
+        ] },
+        { title: 'Возраст', items: [
+          { title: 'Молодые женщины (18+)', slug: 'teen-18' },
+          { title: 'Молодые взрослые', slug: 'young-adult' },
+          { title: 'Среднего возраста', slug: 'middle-aged' },
+          { title: 'Зрелые', slug: 'mature' },
+          { title: 'Милфы', slug: 'milf' },
+          { title: 'Пожилые (senior)', slug: 'senior' },
+          { title: 'Бабушки', slug: 'granny' },
+          { title: 'Пожилые (old)', slug: 'old' }
+        ] },
+        { title: 'Глаза', items: [
+          { title: 'Голубые глаза', slug: 'blue-eyes' },
+          { title: 'Карие глаза', slug: 'brown-eyes' },
+          { title: 'Серые глаза', slug: 'gray-eyes' },
+          { title: 'Зеленые глаза', slug: 'green-eyes' }
+        ] },
+        { title: 'Волосы', items: [
+          { title: 'Светлые волосы', slug: 'blonde-hair' },
+          { title: 'Темные волосы', slug: 'brown-hair' },
+          { title: 'Рыжая', slug: 'red-hair' }
+        ] },
+        { title: 'Тип модели', items: [
+          { title: 'Любительницы', slug: 'amateur' },
+          { title: 'Студентки (18+)', slug: 'college' },
+          { title: 'Геймерши', slug: 'gamer' },
+          { title: 'Домохозяйка', slug: 'housewife' },
+          { title: 'Порнозвезды', slug: 'pornstar' },
+          { title: 'Соло', slug: 'solo' },
+          { title: 'Студентки', slug: 'student' },
+          { title: 'Свингеры', slug: 'swingers' },
+          { title: 'Секс втроем', slug: 'threesome' }
+        ] },
+        { title: 'Наряды', items: [
+          { title: 'Бикини', slug: 'bikini' },
+          { title: 'Косплей', slug: 'cosplay' },
+          { title: 'Наездница', slug: 'cowgirl' },
+          { title: 'Эмо', slug: 'emo' },
+          { title: 'Подвязки', slug: 'garter' },
+          { title: 'В очках', slug: 'glasses' },
+          { title: 'Готки', slug: 'goth' },
+          { title: 'Нижнее белье', slug: 'lingerie' },
+          { title: 'Колготки', slug: 'pantyhose' },
+          { title: 'Чулки', slug: 'stockings' },
+          { title: 'Стринги', slug: 'thong' }
+        ] },
+        { title: 'Обстановка', items: [
+          { title: 'Спальня', slug: 'bedroom' },
+          { title: 'В машине', slug: 'car' },
+          { title: 'Кухня', slug: 'kitchen' },
+          { title: 'Гостиная', slug: 'living-room' },
+          { title: 'Офис', slug: 'office' },
+          { title: 'На улице', slug: 'outside' },
+          { title: 'В общественных местах', slug: 'public' },
+          { title: 'Душ', slug: 'shower' }
+        ] },
+        { title: 'Интимная прическа', items: [
+          { title: 'Волосатый лобок', slug: 'bush' },
+          { title: 'Волосатая киска', slug: 'hairy-pussy' },
+          { title: 'Аккуратная стрижка', slug: 'trimmed' }
+        ] },
+        { title: 'Особенности', items: [
+          { title: 'Пресс', slug: 'abs' },
+          { title: 'Большая попка', slug: 'big-ass' },
+          { title: 'Большой клитор', slug: 'big-clit' },
+          { title: 'Большие соски', slug: 'big-nipples' },
+          { title: 'Большая грудь', slug: 'big-tits' },
+          { title: 'Волосатые подмышки', slug: 'hairy-armpits' },
+          { title: 'Натуральные', slug: 'natural' },
+          { title: 'Беременная', slug: 'pregnant' },
+          { title: 'Маленькая попка', slug: 'small-ass' },
+          { title: 'Маленькая грудь', slug: 'small-tits' },
+          { title: 'Татуировки', slug: 'tattoos' }
+        ] },
+        { title: 'Особенности шоу', items: [
+          { title: '69', slug: '69' },
+          { title: 'Анал', slug: 'anal' },
+          { title: 'АСМР', slug: 'asmr' },
+          { title: 'Анус', slug: 'asshole' },
+          { title: 'Из жопы в рот', slug: 'atm' },
+          { title: 'Большой черный член', slug: 'bbc' },
+          { title: 'БДСМ', slug: 'bdsm' },
+          { title: 'Бисексуалки', slug: 'bisexual' },
+          { title: 'Минет', slug: 'blowjob' },
+          { title: 'Бондаж', slug: 'bondage' },
+          { title: 'Камера на камеру', slug: 'private-shows/cam2cam' },
+          { title: 'Оценка члена', slug: 'cock-rating' },
+          { title: 'Управление', slug: 'control' },
+          { title: 'Кремпей', slug: 'creampie' },
+          { title: 'Кончать', slug: 'cum' },
+          { title: 'Дилдо', slug: 'dildo' },
+          { title: 'Пошлые', slug: 'dirty' },
+          { title: 'Грязные разговоры', slug: 'dirty-talk' },
+          { title: 'Доминант', slug: 'dom' },
+          { title: 'Фейшл', slug: 'facial' },
+          { title: 'Ножки', slug: 'foot-fetish' },
+          { title: 'Фемдом', slug: 'femdom' },
+          { title: 'Фетиш', slug: 'fetish' },
+          { title: 'Пальцы', slug: 'fingers' },
+          { title: 'Флэшинг', slug: 'flashing' },
+          { title: 'Секс-машина', slug: 'fuck-machine' },
+          { title: 'Гейп', slug: 'gape' },
+          { title: 'Хэндджоб', slug: 'handjob' },
+          { title: 'HD', slug: 'hd' },
+          { title: 'JOI (инструкции по дрочке)', slug: 'joi' },
+          { title: 'Кинки', slug: 'kinky' },
+          { title: 'Лесбиянки', slug: 'lesbian' },
+          { title: 'Lovense', slug: 'lovense' },
+          { title: 'Lush', slug: 'lush' },
+          { title: 'Молоко', slug: 'milk' },
+          { title: 'Масло', slug: 'oil' },
+          { title: 'Оргазм', slug: 'orgasm' },
+          { title: 'Пеггинг', slug: 'pegging' },
+          { title: 'POV', slug: 'pov' },
+          { title: 'Киска', slug: 'shaved-pussy' },
+          { title: 'Ролевые игры', slug: 'roleplay' },
+          { title: 'Секс', slug: 'sex' },
+          { title: 'Рабыня', slug: 'slave' },
+          { title: 'Курение', slug: 'smoke' },
+          { title: 'Порка', slug: 'spank' },
+          { title: 'Spy', slug: 'spy' },
+          { title: 'Сквирт', slug: 'squirt' },
+          { title: 'Страпон', slug: 'strapon' },
+          { title: 'Стриптиз', slug: 'striptease' },
+          { title: 'Покорные', slug: 'submissive' },
+          { title: 'Соблазнение', slug: 'tease' },
+          { title: 'Игрушки', slug: 'toys' },
+          { title: 'Заглядывание под юбку', slug: 'upskirt' },
+          { title: 'Мокрые', slug: 'wet' },
+          { title: 'Йога', slug: 'yoga' }
+        ] },
+        { title: 'Страны', items: [
+          { title: 'Африканки', slug: 'african' },
+          { title: 'Американки', slug: 'american' },
+          { title: 'Бразильянки', slug: 'brazilian' },
+          { title: 'Канадки', slug: 'canadian' },
+          { title: 'Японки', slug: 'japanese' },
+          { title: 'Мексиканки', slug: 'mexican' },
+          { title: 'Испанки', slug: 'spanish' },
+          { title: 'Великобритания', slug: 'uk' },
+          { title: 'Колумбийки', slug: 'colombian' },
+          { title: 'Аргентинки', slug: 'argentinian' },
+          { title: 'Венесуэлки', slug: 'venezuelan' },
+          { title: 'Француженки', slug: 'french' },
+          { title: 'Румынки', slug: 'romanian' },
+          { title: 'Итальянки', slug: 'italian' },
+          { title: 'Украинки', slug: 'ukrainian' },
+          { title: 'Австралийки', slug: 'australian' },
+          { title: 'Индианки', slug: 'indian' },
+          { title: 'Китаянки', slug: 'chinese' },
+          { title: 'Вьетнамки', slug: 'vietnamese' },
+          { title: 'Южноафриканки', slug: 'south-african' },
+          { title: 'Арабки', slug: 'arab' }
+        ] },
+        { title: 'Язык общения', items: [
+          { title: 'Говорит по-арабски', slug: 'language/arabic' },
+          { title: 'Говорит по-китайски', slug: 'language/chinese' },
+          { title: 'Говорит по-нидерландски', slug: 'language/dutch' },
+          { title: 'Говорит по-английски', slug: 'language/english' },
+          { title: 'Говорит по-французски', slug: 'language/french' },
+          { title: 'Говорит по-немецки', slug: 'language/german' },
+          { title: 'Говорит по-итальянски', slug: 'language/italian' },
+          { title: 'Говорит по-японски', slug: 'language/japanese' },
+          { title: 'Говорит по-корейски', slug: 'language/korean' },
+          { title: 'Говорит по-польски', slug: 'language/polish' },
+          { title: 'Говорит по-португальски', slug: 'language/portuguese' },
+          { title: 'Говорит по-румынски', slug: 'language/romanian' },
+          { title: 'Говорит по-русски', slug: 'language/russian' },
+          { title: 'Говорит по-испански', slug: 'language/spanish' },
+          { title: 'Говорит по-украински', slug: 'language/ukrainian' }
+        ] },
+        { title: 'Тип трансляции', items: [
+          { title: 'VR-камеры', slug: 'vr' },
+          { title: 'Мобильные камеры', slug: 'mobile' }
+        ] },
+        { title: 'Популярные комбинации тегов', items: [
+          { title: 'Камеры с азиатским аналом', slug: 'asian-anal' },
+          { title: 'Камеры с эбони аналом', slug: 'ebony-anal' },
+          { title: 'Камеры с аналом с латиноамериканками', slug: 'anal-latina' },
+          { title: 'Камеры с аналом милф', slug: 'anal-milf' },
+          { title: 'Камеры: анал с молодыми женщинами 18+', slug: 'anal-teen-18' },
+          { title: 'Камеры с аналом с белыми', slug: 'anal-white' },
+          { title: 'Камеры с азиатскими бабушками', slug: 'asian-granny' },
+          { title: 'Камеры со зрелыми азиатками', slug: 'asian-mature' },
+          { title: 'Камеры с азиатскими милфами', slug: 'asian-milf' },
+          { title: 'Камеры: азиатки молодые женщины 18+', slug: 'asian-teen-18' },
+          { title: 'Камеры: спортивные арабки', slug: 'arab-athletic' },
+          { title: 'Камеры спортивных эбони', slug: 'athletic-ebony' },
+          { title: 'Камеры со спортивными милфами', slug: 'athletic-milf' },
+          { title: 'Камеры: спортивные молодые женщины 18+', slug: 'athletic-teen-18' },
+          { title: 'Камеры с белыми спортивными', slug: 'athletic-white' },
+          { title: 'Камеры: арабки BBW', slug: 'arab-bbw' },
+          { title: 'Камеры: азиатки BBW', slug: 'asian-bbw' },
+          { title: 'Камеры пышных эбони', slug: 'bbw-ebony' },
+          { title: 'Камеры: бабушки BBW', slug: 'granny-bbw' },
+          { title: 'Камеры со зрелыми BBW', slug: 'bbw-mature' },
+          { title: 'Камеры с милфами BBW', slug: 'bbw-milf' },
+          { title: 'Камеры: BBW молодые женщины 18+', slug: 'bbw-teen-18' },
+          { title: 'Камеры с белыми bbw', slug: 'bbw-white' },
+          { title: 'Камеры с милфами и БДСМ', slug: 'bdsm-milf' },
+          { title: 'Азиатские камеры с большой попкой', slug: 'asian-big-ass' },
+          { title: 'Камеры с эбони с большой попкой', slug: 'ebony-big-ass' },
+          { title: 'Камеры с бабушками с большой попкой', slug: 'granny-big-ass' },
+          { title: 'Камеры с латинками с большой попкой', slug: 'big-ass-latina' },
+          { title: 'Камеры с милфами с большой попой', slug: 'big-ass-milf' },
+          { title: 'Камеры: большие попки молодых женщин 18+', slug: 'big-ass-teen-18' },
+          { title: 'Камеры с белыми с большой попкой', slug: 'white-big-ass' },
+          { title: 'Азиатские камеры с большой грудью', slug: 'asian-big-tits' },
+          { title: 'Камеры с эбони с большой грудью', slug: 'ebony-big-tits' },
+          { title: 'Камеры с бабушками с большой грудью', slug: 'granny-big-tits' },
+          { title: 'Камеры с латинками с большой грудью', slug: 'big-tits-latina' },
+          { title: 'Камеры с милфами с большой грудью', slug: 'big-tits-milf' },
+          { title: 'Камеры с белыми с большой грудью', slug: 'white-big-tits' },
+          { title: 'Трансляции бабушек-блондинок', slug: 'granny-blonde-hair' },
+          { title: 'Камеры с милфами-блондинками', slug: 'blonde-hair-milf' },
+          { title: 'Камеры: блондинки молодые женщины 18+', slug: 'blonde-hair-teen-18' },
+          { title: 'Камеры с пожилыми шатенками', slug: 'granny-brown-hair' },
+          { title: 'Камеры с милфами-шатенками', slug: 'brown-hair-milf' },
+          { title: 'Камеры: шатенки молодые женщины 18+', slug: 'brown-hair-teen-18' },
+          { title: 'Камеры с колумбийскими милфами', slug: 'colombia-milf' },
+          { title: 'Косплей-камеры с бабушками', slug: 'cosplay-granny' },
+          { title: 'Камеры с косплеем милф', slug: 'cosplay-milf' },
+          { title: 'Веб-камеры: пышные азиатки', slug: 'asian-curvy' },
+          { title: 'Веб-камеры: пышные блондинки', slug: 'blonde-hair-curvy' },
+          { title: 'Веб-камеры: пышные латинки', slug: 'curvy-latina' },
+          { title: 'Камеры с пышными милфами', slug: 'curvy-milf' },
+          { title: 'Камеры: пышные молодые женщины 18+', slug: 'curvy-teen-18' },
+          { title: 'Камеры пышных белых моделей', slug: 'white-curvy' },
+          { title: 'Камеры с бабушками: дилдо или вибратор', slug: 'dildo-or-vibrator-granny' },
+          { title: 'Камеры с милфами с дилдо или вибратором', slug: 'dildo-or-vibrator-milf' },
+          { title: 'Камеры с милфами эбони', slug: 'ebony-milf' },
+          { title: 'Камеры: эбони молодые женщины 18+', slug: 'ebony-teen-18' },
+          { title: 'Камеры латино с фингэрингом', slug: 'fingering-latina' },
+          { title: 'Камеры с фингерингом милф', slug: 'fingering-milf' },
+          { title: 'Камеры с белым фингерингом', slug: 'fingering-white' },
+          { title: 'Камеры с бабушками и интерактивными игрушками', slug: 'interactivetoy-granny' },
+          { title: 'Камеры со зрелыми моделями и интерактивными игрушками', slug: 'interactivetoy-mature' },
+          { title: 'Камеры: интерактивные игрушки и молодые женщины 18+', slug: 'interactivetoy-teen-18' },
+          { title: 'Веб-камеры латиноамериканских бабушек', slug: 'granny-latina' },
+          { title: 'Камеры со зрелыми латиноамериканками', slug: 'latina-mature' },
+          { title: 'Камеры с латиноамериканскими милфами', slug: 'latina-milf' },
+          { title: 'Камеры: латинки молодые женщины 18+', slug: 'latina-teen-18' },
+          { title: 'Камеры: миниатюрные азиатки', slug: 'asian-petite' },
+          { title: 'Камеры: миниатюрные блондинки', slug: 'blonde-hair-petite' },
+          { title: 'Камеры: миниатюрные эбони', slug: 'ebony-petite' },
+          { title: 'Камеры: mini пожилые', slug: 'granny-petite' },
+          { title: 'Камеры: миниатюрные латинки', slug: 'latina-petite' },
+          { title: 'Камеры с миниатюрными милфами', slug: 'petite-milf' },
+          { title: 'Камеры: миниатюрные молодые женщины 18+', slug: 'petite-teen-18' },
+          { title: 'Веб-камеры рыжеволосых бабушек', slug: 'red-hair-granny' },
+          { title: 'Камеры с рыжими милфами', slug: 'red-hair-milf' },
+          { title: 'Камеры: рыжие молодые женщины 18+', slug: 'red-hair-teen-18' },
+          { title: 'Веб-камеры бабушек с ролевыми играми', slug: 'role-play-granny' },
+          { title: 'Камеры с милфами и ролевыми играми', slug: 'role-play-milf' },
+          { title: 'Арабские веб-камеры с маленькой грудью', slug: 'arab-small-tits' },
+          { title: 'Веб-камеры: эбони с маленькой грудью', slug: 'ebony-small-tits' },
+          { title: 'Камеры: маленькая грудь молодых женщин 18+', slug: 'small-tits-teen-18' },
+          { title: 'Камеры со зрелыми испанками', slug: 'spanish-mature' },
+          { title: 'Камеры с испанскими милфами', slug: 'spanish-milf' },
+          { title: 'Камеры: испанки молодые женщины 18+', slug: 'spanish-teen-18' },
+          { title: 'Трансляции скрытых камер с блондинками', slug: 'spy-blonde-hair' },
+          { title: 'Скрытые камеры с шатенками', slug: 'spy-brown-hair' },
+          { title: 'Скрытые камеры с пышными', slug: 'spy-curvy' },
+          { title: 'Скрытые камеры с бабушками', slug: 'spy-granny' },
+          { title: 'Скрытые камеры с латино', slug: 'spy-latina' },
+          { title: 'Скрытые камеры со зрелыми', slug: 'spy-mature' },
+          { title: 'Скрытые камеры с милфами', slug: 'spy-milf' },
+          { title: 'Скрытые камеры: mini', slug: 'spy-petite' },
+          { title: 'Камеры азиатский сквирт', slug: 'asian-squirt' },
+          { title: 'Камеры сквирт темнокожих', slug: 'ebony-squirt' },
+          { title: 'Камеры сквирт бабушек', slug: 'granny-squirt' },
+          { title: 'Камеры сквирт латиноамериканок', slug: 'squirt-latina' },
+          { title: 'Камеры со сквиртом милф', slug: 'squirt-milf' },
+          { title: 'Камеры: сквирт молодых женщин 18+', slug: 'squirt-teen-18' },
+          { title: 'Камеры со сквиртом у белых', slug: 'squirt-white' },
+          { title: 'Камеры с арабским стриптизом', slug: 'arab-striptease' },
+          { title: 'Камеры с азиатским стриптизом', slug: 'striptease-asian' },
+          { title: 'Веб-камеры со стриптизом бабушек', slug: 'striptease-granny' },
+          { title: 'Камеры латино со стриптизом', slug: 'striptease-latina' },
+          { title: 'Камеры со стриптизом милф', slug: 'striptease-milf' },
+          { title: 'Камеры: стриптиз от молодых женщин 18+', slug: 'striptease-teen-18' },
+          { title: 'Камеры с арабками с тату', slug: 'arab-tattoos' },
+          { title: 'Веб-камеры бабушек с татуировками', slug: 'tattoos-granny' },
+          { title: 'Камеры с аккуратными арабками', slug: 'trimmed-arab' },
+          { title: 'Камеры: азиатки с аккуратной стрижкой', slug: 'trimmed-asian' },
+          { title: 'Камеры эбони с подстриженной киской', slug: 'trimmed-ebony' },
+          { title: 'Веб-камеры бабушек с аккуратной стрижкой', slug: 'trimmed-granny' },
+          { title: 'Камеры с латино с интимной стрижкой', slug: 'trimmed-latina' },
+          { title: 'Камеры: аккуратная стрижка у молодых женщин 18+', slug: 'trimmed-teen-18' },
+          { title: 'Камеры с арабским тверком', slug: 'arab-twerk' },
+          { title: 'Камеры: азиатский тверк', slug: 'twerk-asian' },
+          { title: 'Камеры латино с тверком', slug: 'twerk-latina' },
+          { title: 'Камеры со зрелыми белыми', slug: 'white-mature' },
+          { title: 'Камеры с белыми милфами', slug: 'white-milf' },
+          { title: 'Камеры: белые молодые женщины 18+', slug: 'white-teen-18' },
+          { title: 'Камеры с милфами и йогой', slug: 'yoga-milf' }
+        ] }
+      ],
+      // Комбинации тегов (раздел «Популярные комбинации тегов»): только страницы сайта, без API и без «Новые»
+      comboSlugs: {'asian-anal': 1, 'ebony-anal': 1, 'anal-latina': 1, 'anal-milf': 1, 'anal-teen-18': 1, 'anal-white': 1, 'asian-granny': 1, 'asian-mature': 1, 'asian-milf': 1, 'asian-teen-18': 1, 'arab-athletic': 1, 'athletic-ebony': 1, 'athletic-milf': 1, 'athletic-teen-18': 1, 'athletic-white': 1, 'arab-bbw': 1, 'asian-bbw': 1, 'bbw-ebony': 1, 'granny-bbw': 1, 'bbw-mature': 1, 'bbw-milf': 1, 'bbw-teen-18': 1, 'bbw-white': 1, 'bdsm-milf': 1, 'asian-big-ass': 1, 'ebony-big-ass': 1, 'granny-big-ass': 1, 'big-ass-latina': 1, 'big-ass-milf': 1, 'big-ass-teen-18': 1, 'white-big-ass': 1, 'asian-big-tits': 1, 'ebony-big-tits': 1, 'granny-big-tits': 1, 'big-tits-latina': 1, 'big-tits-milf': 1, 'white-big-tits': 1, 'granny-blonde-hair': 1, 'blonde-hair-milf': 1, 'blonde-hair-teen-18': 1, 'granny-brown-hair': 1, 'brown-hair-milf': 1, 'brown-hair-teen-18': 1, 'colombia-milf': 1, 'cosplay-granny': 1, 'cosplay-milf': 1, 'asian-curvy': 1, 'blonde-hair-curvy': 1, 'curvy-latina': 1, 'curvy-milf': 1, 'curvy-teen-18': 1, 'white-curvy': 1, 'dildo-or-vibrator-granny': 1, 'dildo-or-vibrator-milf': 1, 'ebony-milf': 1, 'ebony-teen-18': 1, 'fingering-latina': 1, 'fingering-milf': 1, 'fingering-white': 1, 'interactivetoy-granny': 1, 'interactivetoy-mature': 1, 'interactivetoy-teen-18': 1, 'granny-latina': 1, 'latina-mature': 1, 'latina-milf': 1, 'latina-teen-18': 1, 'asian-petite': 1, 'blonde-hair-petite': 1, 'ebony-petite': 1, 'granny-petite': 1, 'latina-petite': 1, 'petite-milf': 1, 'petite-teen-18': 1, 'red-hair-granny': 1, 'red-hair-milf': 1, 'red-hair-teen-18': 1, 'role-play-granny': 1, 'role-play-milf': 1, 'arab-small-tits': 1, 'ebony-small-tits': 1, 'small-tits-teen-18': 1, 'spanish-mature': 1, 'spanish-milf': 1, 'spanish-teen-18': 1, 'spy-blonde-hair': 1, 'spy-brown-hair': 1, 'spy-curvy': 1, 'spy-granny': 1, 'spy-latina': 1, 'spy-mature': 1, 'spy-milf': 1, 'spy-petite': 1, 'asian-squirt': 1, 'ebony-squirt': 1, 'granny-squirt': 1, 'squirt-latina': 1, 'squirt-milf': 1, 'squirt-teen-18': 1, 'squirt-white': 1, 'arab-striptease': 1, 'striptease-asian': 1, 'striptease-granny': 1, 'striptease-latina': 1, 'striptease-milf': 1, 'striptease-teen-18': 1, 'arab-tattoos': 1, 'tattoos-granny': 1, 'trimmed-arab': 1, 'trimmed-asian': 1, 'trimmed-ebony': 1, 'trimmed-granny': 1, 'trimmed-latina': 1, 'trimmed-teen-18': 1, 'arab-twerk': 1, 'twerk-asian': 1, 'twerk-latina': 1, 'white-mature': 1, 'white-milf': 1, 'white-teen-18': 1, 'yoga-milf': 1},
+      apiHdrs: { 'Accept': 'application/json, text/plain, */*', 'X-Requested-With': 'XMLHttpRequest' },
+      // Страница сайта без языкового префикса: /girls, /girls/<тег>, /girls/new, /girls/new-<тег>, /couples ...
+      routePath: function (gender, tag, isNew) {
+        if (!tag) return '/' + gender + (isNew ? '/new' : '');
+        if (isNew && tag.indexOf('/') < 0 && !this.comboSlugs[tag]) return '/' + gender + '/new-' + tag;
+        return '/' + gender + '/' + tag;
+      },
+      // JSON API есть только для проверенных по HAR случаев: общий список девушек и тег без сортировки «Новые»
+      apiUrl: function (gender, tag, isNew, page) {
+        if (gender !== 'girls' || isNew) return '';
+        if (!tag) return this.baseUrl + '/api/v1/browse/react?p=' + page + '&gender-hide=m,t,c';
+        if (tag.indexOf('/') >= 0 || this.comboSlugs[tag]) return '';
+        return this.baseUrl + '/api/v1/browse/react/girls/tag/' + encodeURIComponent(tag) + '-cams?p=' + page + '&gender-hide=m,t';
+      },
+      // Состояние SSR-страницы: <script type="application/json" id="__PRELOADED_STATE__">{...}</script>
+      stateOf: function (html) {
+        html = String(html || '');
+        var key = 'id="__PRELOADED_STATE__">';
+        var i = html.indexOf(key);
+        if (i < 0) return null;
+        i += key.length;
+        var j = html.indexOf('</script>', i);
+        if (j < 0) return null;
+        try { return JSON.parse(html.slice(i, j)); } catch (e) { return null; }
+      },
+      // Ищет вглубь объект стрима (есть edge_servers и stream_name)
+      findStream: function (o, depth) {
+        if (!o || typeof o !== 'object' || depth > 5) return null;
+        if (o.edge_servers && o.stream_name) return o;
+        for (var k in o) {
+          if (Object.prototype.hasOwnProperty.call(o, k)) {
+            var r = this.findStream(o[k], depth + 1);
+            if (r) return r;
+          }
+        }
+        return null;
+      },
+      makeList: function (users, q) {
+        var list = [];
+        (users || []).forEach(function (u) {
+          if (!u || !u.username) return;
+          if (u.status && u.status !== 'online') return;
+          if (q && (String(u.username) + ' ' + String(u.displayName || '') + ' ' + String(u.subjectText || '')).toLowerCase().indexOf(q) === -1) return;
+          list.push({
+            name: (u.displayName || u.username) + (u.countryCode ? ' (' + String(u.countryCode).toUpperCase() + ')' : ''),
+            picture: u.thumbUrl || u.offlinePictureUrl || '',
+            video: String(u.username),
+            username: String(u.username),
+            time: u.connectionCount && parseInt(u.connectionCount, 10) ? u.connectionCount + ' зрит.' : 'LIVE',
+            needParse: true,
+            source: 'camsoda',
+            bookmark: {}
+          });
+        });
+        return list;
+      },
+      // cb(users, total, perPage) или cb(null) при пустом ответе/ошибке
+      fetchPage: function (gender, tag, isNew, page, cb) {
+        var self = this;
+        var viaHtml = function () {
+          fetchText(self.baseUrl + self.routePath(gender, tag, isNew) + (page > 1 ? '?p=' + page : ''), function (html) {
+            var st = self.stateOf(html);
+            var d = st && st.browsePage && st.browsePage.data;
+            if (d && d.userList && d.userList.length) cb(d.userList, d.totalCount || 0, d.perPageCount || self.perPage);
+            else cb(null);
+          }, function () { cb(null); }, { 'Accept': 'text/html,application/xhtml+xml,*/*' });
+        };
+        var api = self.apiUrl(gender, tag, isNew, page);
+        if (!api) { viaHtml(); return; }
+        fetchJson(api, function (json) {
+          if (json && json.userList && json.userList.length) cb(json.userList, json.totalCount || 0, json.perPageCount || self.perPage);
+          else viaHtml();
+        }, viaHtml, self.apiHdrs);
+      },
+      // Данные комнаты модели: { stream, mode, user }; apiOnly - без запасного пути через HTML (для проверки статуса закладок)
+      roomInfo: function (username, cb, apiOnly) {
+        var self = this;
+        var name = String(username || '').replace(/[^A-Za-z0-9_.\-]/g, '');
+        if (!name) { cb(null); return; }
+        var viaHtml = function () {
+          if (apiOnly) { cb(null); return; }
+          fetchText(self.baseUrl + '/' + encodeURIComponent(name), function (html) {
+            var st = self.stateOf(html);
+            var rooms = st && st.chatRoom && st.chatRoom.roomByUsername;
+            var room = null;
+            if (rooms) {
+              for (var k in rooms) {
+                if (String(k).toLowerCase() === name.toLowerCase()) { room = rooms[k]; break; }
+              }
+            }
+            cb(room && room.stream ? room : null);
+          }, function () { cb(null); }, { 'Accept': 'text/html,application/xhtml+xml,*/*' });
+        };
+        fetchJson(self.baseUrl + '/api/v1/chat/react/' + encodeURIComponent(name), function (j) {
+          var room = null;
+          if (j && j.stream) room = j;
+          else if (j && j.data && j.data.stream) room = j.data;
+          else {
+            var s0 = self.findStream(j, 0);
+            if (s0) room = { stream: s0, mode: j && j.mode, user: j && j.user };
+          }
+          if (room) cb(room); else viaHtml();
+        }, viaHtml, self.apiHdrs);
+      },
+      loadList: function (params, success, error) {
+        var self = this;
+        var page = params.page || 1;
+        var gender = /^(girls|couples|men|trans)$/.test(params.plat || '') ? params.plat : 'girls';
+        var tag = params.cat || '';
+        var isNew = params.sort === 'new';
+        var q = String(params.search || '').trim().toLowerCase();
+
+        var pages = function (total, per) {
+          return total ? Math.min(Math.ceil(total / (per || self.perPage)), 30) : 30;
+        };
+
+        if (!q) {
+          self.fetchPage(gender, tag, isNew, page, function (users, total, per) {
+            var list = users ? self.makeList(users, '') : [];
+            if (!list.length) { error(); return; }
+            success({ results: Utils.fixList(list), collection: true, total_pages: pages(total, per) });
+          });
+          return;
+        }
+
+        // Поиск: у сайта нет доступного API поиска, поэтому прямое попадание по нику + просмотр первых страниц выдачи
+        if (page > 1) { error(); return; }
+        var found = [], seen = {}, MAXP = 6;
+        var add = function (items) {
+          items.forEach(function (it) {
+            var key = String(it.username).toLowerCase();
+            if (!seen[key]) { seen[key] = 1; found.push(it); }
+          });
+        };
+        var scan = function (i) {
+          self.fetchPage(gender, tag, isNew, i, function (users, total, per) {
+            if (users) add(self.makeList(users, q));
+            var last = !users || i >= MAXP || i >= pages(total, per);
+            if (!last) { scan(i + 1); return; }
+            if (!found.length) { error(); return; }
+            success({ results: Utils.fixList(found), collection: true, total_pages: 1 });
+          });
+        };
+        if (/^[A-Za-z0-9_.\-]+$/.test(q)) {
+          self.roomInfo(q, function (room) {
+            var u = room && room.user;
+            if (room && room.stream && room.stream.status === 'online' && u) {
+              add([{
+                name: (u.displayName || q),
+                picture: u.profilePictureThumbUrl || u.profilePictureUrl || u.avatarUrl || '',
+                video: q,
+                username: q,
+                time: 'LIVE',
+                needParse: true,
+                source: 'camsoda',
+                bookmark: {}
+              }]);
+            }
+            scan(1);
+          }, true);
+        } else {
+          scan(1);
+        }
+      },
+      // video = ник модели. Токен и сервер стрима -> мастер-плейлист -> выбор качества -> MediaSource (см. ScLive, режим plain)
+      getVideoUrl: function (element, success, error) {
+        var self = this;
+        var user = String(element.username || element.video || '');
+        self.roomInfo(user, function (room) {
+          var st = room && room.stream;
+          if (!st || st.status !== 'online' || !st.token || !st.stream_name || !st.edge_servers || !st.edge_servers.length) {
+            error('Стрим оффлайн или приватный');
+            return;
+          }
+          var n = parseInt(st.quality_renditions, 10) || 4, tracks = '', t;
+          for (t = n; t >= 1; t--) tracks += 'v' + t;
+          tracks += 'a1a2';
+          var edges = st.edge_servers.slice();
+          var tryEdge = function (ei) {
+            if (ei >= edges.length) {
+              error(room.mode && room.mode !== 'public' ? 'CamSoda: модель в привате или платном шоу' : 'Ошибка получения стрима CamSoda');
+              return;
+            }
+            var edge = String(edges[ei]).replace(/^https?:\/\//, '').replace(/\/+$/, '');
+            var masterUrl = 'https://' + edge + '/' + st.stream_name + '_v1/index.ll.m3u8?multitrack=true&filter=tracks:' + tracks + '&token=' + encodeURIComponent(st.token);
+            fetchText(masterUrl, function (txt) {
+              if (!txt || txt.indexOf('#EXTM3U') === -1) { tryEdge(ei + 1); return; }
+              var wantRaw = String(Lampa.Storage.get('pisi_sc_quality', 'max') || 'max');
+              var want = wantRaw === 'max' ? 100000 : (parseInt(wantRaw, 10) || 100000);
+              var lines = txt.split(/\r?\n/), best = null, all = [];
+              for (var i = 0; i < lines.length; i++) {
+                if (lines[i].indexOf('#EXT-X-STREAM-INF') !== 0) continue;
+                var uri = (lines[i + 1] || '').trim();
+                if (!uri || uri.charAt(0) === '#') continue;
+                var rs = /RESOLUTION=(\d+)x(\d+)/.exec(lines[i]);
+                var h = rs ? Math.min(parseInt(rs[1], 10), parseInt(rs[2], 10)) : 0;
+                var cd = /CODECS="([^"]+)"/.exec(lines[i]);
+                var cand = { url: ScLive.abs(uri, masterUrl), h: h, codecs: cd ? cd[1] : 'avc1.42c01f,mp4a.40.2', plain: true };
+                all.push(cand);
+                // ближайшее к выбранному качество, при равенстве - то, что не выше
+                if (!best || Math.abs(h - want) < Math.abs(best.h - want) || (Math.abs(h - want) === Math.abs(best.h - want) && h < best.h)) best = cand;
+              }
+              if (!best) { tryEdge(ei + 1); return; }
+              var seenH = {}, vars = [];
+              all.forEach(function (c) {
+                var lb = c.h ? c.h + 'p' : 'Auto';
+                if (seenH[lb]) return;
+                seenH[lb] = true;
+                vars.push({ label: lb, h: c.h, codecs: c.codecs, url: c.url, plain: true });
+              });
+              var MS = window.MediaSource || window.WebKitMediaSource;
+              // CamSoda: всегда прямой HLS (внешний плеер на Android), без MediaSource. Вернуть: заменить true на !MS
+              if (true) {
+                // отдаём обычный HLS, разбираться будет плеер
+                var qs = {};
+                vars.slice().sort(function (a, b) { return b.h - a.h; }).forEach(function (v) { qs[v.label] = v.url; });
+                success(best.url, Object.keys(qs).length > 1 ? qs : {});
+                return;
+              }
+              ScLive.startVariants(vars, best.url, success, error);
+            }, function () { tryEdge(ei + 1); }, { 'Accept': '*/*' });
+          };
+          tryEdge(0);
+        });
+      },
+      roomStatus: function (element, cb) {
+        var u = String(element.username || element.video || '');
+        if (!u) { cb(null); return; }
+        this.roomInfo(u, function (room) {
+          if (!room || !room.stream) { cb(null); return; }
+          var on = room.stream.status === 'online' && (!room.mode || room.mode === 'public');
+          var us = room.user;
+          cb({ online: on, picture: us && us.profilePictureThumbUrl ? us.profilePictureThumbUrl : '' });
+        }, true);
       }
     },
 
@@ -7081,7 +7675,7 @@
           "default": 'max'
         },
         field: {
-          name: 'Stripchat: качество',
+          name: 'Stripchat и CamSoda: качество',
           description: 'Берётся ближайшее из доступных у модели. Если лагает - выбери ниже'
         }
       });
