@@ -956,10 +956,12 @@
       if (c && age < 259200000) applyRoomStatus(el, c.online ? 'on' : 'off');
       else applyRoomStatus(el, 'check');
       var noPic = !!(c && c.pt && Date.now() - c.pt < 600000);
+      var queuedAt = Date.now();
       roomQueue.push(function (fin) {
         var node = $(el)[0];
-        // карточку уже закрыли (вышли из закладок) - не тратим запрос
-        if (node && document.body && !document.body.contains(node)) { fin(); return; }
+        // карточку уже закрыли (вышли из закладок) - не тратим запрос.
+        // cardRender вызывается ДО вставки карточки в DOM, поэтому смотрим только на задачи, ждавшие в очереди дольше 3 с
+        if (Date.now() - queuedAt > 3000 && node && document.body && !document.body.contains(node)) { fin(); return; }
         src.roomStatus(element, function (r, more) {
           if (!more) fin();
           if (!r) { if (!more && !c) applyRoomStatus(el, null); return; }
