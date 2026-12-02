@@ -871,23 +871,30 @@
     } catch (e) { }
   }
 
-  // Подменяем превью только после успешной загрузки новой картинки - иначе остаётся старая
+  // Подменяем превью только после успешной загрузки новой картинки - иначе остаётся старая.
+  // url - строка или массив кандидатов: берётся первый, который реально загрузился
   function swapRoomPicture(el, url, element) {
     if (!url || typeof Image === 'undefined') return;
-    var im = new Image();
-    im.onload = function () {
+    var cands = (url instanceof Array ? url : [url]).filter(Boolean);
+    var apply = function (u) {
       try {
-        $(el).find('img').each(function () { this.src = url; });
-        if (element.picture !== url) {
-          element.picture = url;
+        $(el).find('img').each(function () { this.src = u; });
+        if (element.picture !== u) {
+          element.picture = u;
           var list = Lampa.Storage.get('pisi_bookmarks_list', []);
           var changed = false;
-          list.forEach(function (b) { if (b.video === element.video && b.source === element.source) { b.picture = url; changed = true; } });
+          list.forEach(function (b) { if (b.video === element.video && b.source === element.source) { b.picture = u; changed = true; } });
           if (changed) Lampa.Storage.set('pisi_bookmarks_list', list);
         }
       } catch (e) { }
     };
-    im.src = url;
+    (function next(i) {
+      if (i >= cands.length) return;
+      var im = new Image();
+      im.onload = function () { if (im.naturalWidth > 1) apply(cands[i]); else next(i + 1); };
+      im.onerror = function () { next(i + 1); };
+      im.src = cands[i];
+    })(0);
   }
 
   function trackRoom(card, element) {
@@ -908,7 +915,7 @@
         src.roomStatus(element, function (r) {
           fin();
           if (!r) { applyRoomStatus(el, null); return; }
-          roomStatusCache[key] = { t: Date.now(), online: !!r.online, picture: r.picture || '' };
+          roomStatusCache[key] = { t: Date.now(), online: !!r.online, picture: (r.picture && r.picture.length) ? r.picture : '' };
           applyRoomStatus(el, r.online ? 'on' : 'off');
           if (r.picture) swapRoomPicture(el, r.picture, element);
         });
@@ -3349,8 +3356,20 @@
           if (!user) { cb({ online: on }); return; }
           fetchJson(self.baseUrl + '/api/front/v2/models/username/' + encodeURIComponent(user) + '/cam', function (j) {
             var u = j && j.user && j.user.user || {};
-            var ts = u.snapshotTimestamp || u.popularSnapshotTimestamp;
-            cb({ online: on, picture: ts ? 'https://img.doppiocdn.media/snapshot/' + id + '/' + ts : '' });
+            var pics = [], seen = {};
+            var add = function (x) { if (x && typeof x === 'string' && !seen[x]) { seen[x] = 1; pics.push(x.indexOf('//') === 0 ? 'https:' + x : x); } };
+            [u.snapshotTimestamp, u.popularSnapshotTimestamp].forEach(function (ts) {
+              if (ts) {
+                add('https://img.doppiocdn.media/snapshot/' + id + '/' + ts);
+                add('https://img.doppiocdn.media/thumbs/' + ts + '/' + id);
+              }
+            });
+            [u.previewUrlThumbBig, u.previewUrlThumbSmall, u.previewUrl, u.avatarUrl, u.avatarUrlThumb].forEach(add);
+            // на всякий случай ищем в ответе любые ссылки на картинки CDN Stripchat
+            try {
+              (JSON.stringify(j || {}).split('\\/').join('/').match(/https?:[^"\s\\]*doppiocdn[^"\s\\]*\.(?:jpg|jpeg|png|webp)[^"\s\\]*/g) || []).forEach(add);
+            } catch (e) { }
+            cb({ online: on, picture: pics });
           }, function () { cb({ online: on }); }, self.apiHdrs);
         }, function () { cb({ online: false }); }, { 'Accept': '*/*' });
       }
