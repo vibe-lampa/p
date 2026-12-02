@@ -619,15 +619,20 @@
           var retries = 0;
           var targetSrc = origUrl || img.getAttribute('data-src') || img.src || '';
           var retryLoad = function () {
-            if (!targetSrc || targetSrc.indexOf('http') !== 0) return;
-            if (retries >= 3) { diagImage(targetSrc); return; }
+            var cur = img._pisiTarget || targetSrc;
+            if (!cur || cur.indexOf('http') !== 0) return;
+            if (retries >= 3) { diagImage(cur); return; }
             retries++;
             var delay = 600 * retries + Math.floor(Math.random() * 500);
+            var was = cur;
             setTimeout(function () {
               if (!img) return;
+              // превью успели заменить на свежее - старый адрес не возвращаем
+              if ((img._pisiTarget || targetSrc) !== was) return;
               img.src = '';
               setTimeout(function () {
-                img.src = targetSrc;
+                if ((img._pisiTarget || targetSrc) !== was) return;
+                img.src = was;
               }, 40);
             }, delay);
           };
@@ -817,6 +822,7 @@
   }
 
   // ===== Закладки: статус комнат (online/offline) и свежее превью =====
+  var PLACEHOLDER_IMG = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#2b2b2e"/><circle cx="160" cy="72" r="26" fill="#4a4a4f"/><path d="M104 150c6-30 28-44 56-44s50 14 56 44z" fill="#4a4a4f"/></svg>');
   var roomStatusCache = {};
   var roomQueue = [], roomActive = 0;
 
@@ -878,8 +884,13 @@
     var cands = (url instanceof Array ? url : [url]).filter(Boolean);
     var apply = function (u) {
       try {
-        $(el).find('img').each(function () { this.src = u; });
-        if (element.picture !== u) {
+        $(el).find('img').each(function () {
+          this._pisiTarget = u;
+          this.style.opacity = '1';
+          this.src = u;
+        });
+        $(el).addClass('card--loaded');
+        if (u.indexOf('data:') !== 0 && element.picture !== u) {
           element.picture = u;
           var list = Lampa.Storage.get('pisi_bookmarks_list', []);
           var changed = false;
@@ -3345,33 +3356,104 @@
           error('Ошибка получения стрима Stripchat');
         }, { 'Accept': '*/*' });
       },
+      // Свежие превью берём из того же списка /api/front/models, что и в обычной ленте (cam-API отвечает 418).
+      // Один проход на сессию (кэш 5 мин) сразу для всех закладок Stripchat
+      scCache: { t: 0, map: {}, loading: false, waiters: [] },
+      picOf: function (m) {
+        var out = [];
+        var ts = m.popularSnapshotTimestamp || m.snapshotTimestamp;
+        if (ts && m.id) out.push('https://img.doppiocdn.media/snapshot/' + m.id + '/' + ts);
+        [m.previewUrlThumbBig, m.previewUrlThumbSmall, m.previewUrl, m.avatarUrlThumb, m.avatarUrl].forEach(function (x) { if (x) out.push(x); });
+        return out;
+      },
+      scan: function (done) {
+        var self = this, c = this.scCache;
+        if (c.t && Date.now() - c.t < 300000) { done(); return; }
+        c.waiters.push(done);
+        if (c.loading && Date.now() - c.start < 40000) return;
+        c.loading = true; c.start = Date.now();
+        var wanted = {};
+        (Lampa.Storage.get('pisi_bookmarks_list', []) || []).forEach(function (b) {
+          if (b && b.source === 'stripchat' && /^\d+$/.test(String(b.video))) wanted[b.video] = 1;
+        });
+        var left = function () { return Object.keys(wanted).filter(function (k) { return !c.map[k]; }).length; };
+        var jobs = [];
+        [['girls', 6], ['couples', 2], ['men', 3], ['trans', 2]].forEach(function (t) {
+          for (var p = 0; p < t[1]; p++) jobs.push([t[0], p]);
+        });
+        var finished = false, i = 0;
+        var finish = function () {
+          if (finished) return; finished = true;
+          c.loading = false; c.t = Date.now();
+          c.waiters.splice(0).forEach(function (f) { try { f(); } catch (e) { } });
+        };
+        setTimeout(finish, 30000);
+        (function next() {
+          if (finished) return;
+          if (i >= jobs.length || !left()) { finish(); return; }
+          var j = jobs[i++];
+          var url = self.baseUrl + '/api/front/models?limit=' + self.perPage + '&offset=' + (self.perPage * j[1]) +
+            '&primaryTag=' + j[0] + '&sortBy=viewersRating';
+          fetchJson(url, function (json) {
+            ((json && json.models) || []).forEach(function (m) {
+              if (m && m.id) { var u = self.picOf(m); if (u.length) c.map[m.id] = u; }
+            });
+            next();
+          }, next, self.apiHdrs);
+        })();
+      },
+      // Страница комнаты (SSR) отдаёт постоянные картинки static-proxy.strpst.com/previews/... даже для оффлайн-комнат
+      pagePics: function (html) {
+        var out = [];
+        var t = String(html || '').split('\\u002F').join('/').split('\\/').join('/');
+        var push = function (m) { if (m && m[1] && out.indexOf(m[1]) === -1) out.push(m[1]); };
+        push(/<meta[^>]+property="og:image"[^>]+content="([^"]+)"/.exec(t));
+        push(/"previewUrlThumbBig":"(https?:[^"]+)"/.exec(t));
+        push(/"previewUrl":"(https?:[^"]+)"/.exec(t));
+        push(/"previewUrlThumbSmall":"(https?:[^"]+)"/.exec(t));
+        push(/"avatarUrl":"(https?:[^"]+)"/.exec(t));
+        return out;
+      },
       roomStatus: function (element, cb) {
         var self = this;
         var id = String(element.video || '');
         if (!/^\d+$/.test(id)) { cb(null); return; }
         var master = 'https://edge-hls.doppiocdn.media/hls/' + id + '/master/' + id + '_auto.m3u8?playlistType=lowLatency';
-        fetchText(master, function (txt) {
-          var on = !!(txt && txt.indexOf('#EXTM3U') !== -1);
+        var resolve = function (on) {
           var user = element.username || String(element.name || '').replace(/\s*\(.*$/, '');
-          if (!user) { cb({ online: on }); return; }
-          fetchJson(self.baseUrl + '/api/front/v2/models/username/' + encodeURIComponent(user) + '/cam', function (j) {
-            var u = j && j.user && j.user.user || {};
-            var pics = [], seen = {};
-            var add = function (x) { if (x && typeof x === 'string' && !seen[x]) { seen[x] = 1; pics.push(x.indexOf('//') === 0 ? 'https:' + x : x); } };
-            [u.snapshotTimestamp, u.popularSnapshotTimestamp].forEach(function (ts) {
-              if (ts) {
-                add('https://img.doppiocdn.media/snapshot/' + id + '/' + ts);
-                add('https://img.doppiocdn.media/thumbs/' + ts + '/' + id);
-              }
-            });
-            [u.previewUrlThumbBig, u.previewUrlThumbSmall, u.previewUrl, u.avatarUrl, u.avatarUrlThumb].forEach(add);
-            // на всякий случай ищем в ответе любые ссылки на картинки CDN Stripchat
-            try {
-              (JSON.stringify(j || {}).split('\\/').join('/').match(/https?:[^"\s\\]*doppiocdn[^"\s\\]*\.(?:jpg|jpeg|png|webp)[^"\s\\]*/g) || []).forEach(add);
-            } catch (e) { }
+          var pics = [], seen = {};
+          var add = function (x) { if (x && typeof x === 'string' && !seen[x]) { seen[x] = 1; pics.push(x.indexOf('//') === 0 ? 'https:' + x : x); } };
+          var finish = function () {
+            // запасные догадки по формату URL и тёмная заглушка, чтобы не оставалась битая иконка
+            var now = Math.floor(Date.now() / 60000) * 60;
+            add('https://img.doppiocdn.media/thumbs/' + now + '/' + id);
+            add('https://img.doppiocdn.media/thumbs/' + (now - 60) + '/' + id);
+            add(PLACEHOLDER_IMG);
             cb({ online: on, picture: pics });
-          }, function () { cb({ online: on }); }, self.apiHdrs);
-        }, function () { cb({ online: false }); }, { 'Accept': '*/*' });
+          };
+          self.scan(function () {
+            (self.scCache.map[id] || []).forEach(add);
+            if (pics.length || !user) { finish(); return; }
+            // не нашли в списках (оффлайн/глубоко в списке): берём картинки со страницы комнаты, потом cam-API
+            var viaCam = function () {
+              fetchJson(self.baseUrl + '/api/front/v2/models/username/' + encodeURIComponent(user) + '/cam', function (j) {
+                var u = j && j.user && j.user.user || {};
+                var ts = u.snapshotTimestamp || u.popularSnapshotTimestamp;
+                if (ts) add('https://img.doppiocdn.media/snapshot/' + id + '/' + ts);
+                [u.previewUrlThumbBig, u.previewUrlThumbSmall, u.previewUrl, u.avatarUrl].forEach(add);
+                finish();
+              }, function () { finish(); }, self.apiHdrs);
+            };
+            fetchText(self.baseUrl + '/' + encodeURIComponent(user), function (html) {
+              self.pagePics(html).forEach(add);
+              if (pics.length) finish(); else viaCam();
+            }, viaCam, { 'Accept': 'text/html,application/xhtml+xml,*/*;q=0.8' });
+          });
+        };
+        // оффлайн/приват: плейлист отдаёт 404 - это не повод пропускать поиск картинки
+        fetchText(master, function (txt) {
+          resolve(!!(txt && txt.indexOf('#EXTM3U') !== -1));
+        }, function () { resolve(false); }, { 'Accept': '*/*' });
       }
     },
 
