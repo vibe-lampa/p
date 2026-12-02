@@ -840,7 +840,7 @@
         var done = false;
         roomActive++;
         var fin = function () { if (done) return; done = true; roomActive--; roomPump(); };
-        setTimeout(fin, 20000);
+        setTimeout(fin, 12000);
         try { job(fin); } catch (e) { fin(); }
       })(roomQueue.shift());
     }
@@ -908,6 +908,35 @@
     })(0);
   }
 
+  // Кэш статусов хранится в Storage: при открытии закладок сразу видны прошлые ONLINE/OFFLINE, а проверка идёт в фоне
+  var roomCacheLoaded = false, roomSaveTimer = 0;
+  function roomCacheLoad() {
+    if (roomCacheLoaded) return;
+    roomCacheLoaded = true;
+    try {
+      var saved = Lampa.Storage.get('pisi_room_status', {}) || {};
+      for (var k in saved) { if (!roomStatusCache[k]) roomStatusCache[k] = saved[k]; }
+    } catch (e) { }
+  }
+  function roomCacheSave() {
+    clearTimeout(roomSaveTimer);
+    roomSaveTimer = setTimeout(function () {
+      try {
+        var keys = Object.keys(roomStatusCache);
+        if (keys.length > 300) {
+          keys.sort(function (a, b) { return roomStatusCache[a].t - roomStatusCache[b].t; });
+          keys.slice(0, keys.length - 300).forEach(function (k) { delete roomStatusCache[k]; });
+        }
+        var out = {};
+        Object.keys(roomStatusCache).forEach(function (k) {
+          var c = roomStatusCache[k];
+          out[k] = { t: c.t, online: c.online, pt: c.pt || 0, picture: (typeof c.picture === 'string' && c.picture.indexOf('data:') !== 0) ? c.picture : '' };
+        });
+        Lampa.Storage.set('pisi_room_status', out);
+      } catch (e) { }
+    }, 3000);
+  }
+
   function trackRoom(card, element) {
     try {
       var src = Sources[element && element.source];
@@ -915,21 +944,36 @@
       var el = card && card.render ? card.render() : card;
       if (!el) return;
       ensureLiveStyle();
+      roomCacheLoad();
       var key = roomKey(element), c = roomStatusCache[key];
-      if (c && Date.now() - c.t < 90000) {
+      var age = c ? Date.now() - c.t : 0;
+      if (c && age < 90000) {
         applyRoomStatus(el, c.online ? 'on' : 'off');
         if (c.picture) swapRoomPicture(el, c.picture, element);
         return;
       }
-      applyRoomStatus(el, 'check');
+      // старый статус (до 3 дней) показываем сразу, пока идёт обновление
+      if (c && age < 259200000) applyRoomStatus(el, c.online ? 'on' : 'off');
+      else applyRoomStatus(el, 'check');
+      var noPic = !!(c && c.pt && Date.now() - c.pt < 600000);
       roomQueue.push(function (fin) {
-        src.roomStatus(element, function (r) {
-          fin();
-          if (!r) { applyRoomStatus(el, null); return; }
-          roomStatusCache[key] = { t: Date.now(), online: !!r.online, picture: (r.picture && r.picture.length) ? r.picture : '' };
+        var node = $(el)[0];
+        // карточку уже закрыли (вышли из закладок) - не тратим запрос
+        if (node && document.body && !document.body.contains(node)) { fin(); return; }
+        src.roomStatus(element, function (r, more) {
+          if (!more) fin();
+          if (!r) { if (!more && !c) applyRoomStatus(el, null); return; }
+          var prev = roomStatusCache[key] || {};
+          var hasPic = !!(r.picture && r.picture.length);
+          roomStatusCache[key] = {
+            t: Date.now(), online: !!r.online,
+            picture: hasPic ? r.picture : (prev.picture || ''),
+            pt: hasPic ? Date.now() : (prev.pt || 0)
+          };
           applyRoomStatus(el, r.online ? 'on' : 'off');
-          if (r.picture) swapRoomPicture(el, r.picture, element);
-        });
+          if (hasPic) swapRoomPicture(el, r.picture, element);
+          roomCacheSave();
+        }, { noPic: noPic });
       });
       roomPump();
     } catch (e) { }
@@ -1180,6 +1224,24 @@
       if (res && typeof res === 'object') { try { res = JSON.stringify(res); } catch (e) { } }
       ok(String(res || ''));
     }, fail, false, params);
+  }
+  // Запрос для проверки статуса комнат: одна попытка, 8 с. Ответ 404/403 = «оффлайн», повторы и прокси тут только впустую грузят ТВ
+  function statusGet(url, headers, ok, fail) {
+    var viaProxy = Lampa.Storage.get('pisi_cors_proxy', false) === true;
+    var go = function (target, last) {
+      quickGet(target, headers, ok, function (e) {
+        var http = !!(e && (e.status >= 400 || e.status === 404));
+        if (!last && !viaProxy && !http && Lampa.Storage.get('pisi_proxy_fallback', true) !== false) go(CORS_PROXY + encodeURIComponent(url), true);
+        else fail(e);
+      }, 8000);
+    };
+    go(viaProxy ? CORS_PROXY + encodeURIComponent(url) : url, false);
+  }
+  function statusJson(url, ok, fail, headers) {
+    statusGet(url, headers, function (t) {
+      var j; try { j = JSON.parse(t); } catch (e) { if (fail) fail(e); return; }
+      ok(j);
+    }, fail || function () { });
   }
   function looksBlocked(html) {
     return /just a moment|cf-browser-verification|challenge-platform|attention required|enable javascript and cookies/i.test(html || '');
@@ -2664,7 +2726,7 @@
       roomStatus: function (element, cb) {
         var u = String(element.video || '');
         if (!u) { cb(null); return; }
-        fetchJson('https://chaturbate.com/api/chatvideocontext/' + encodeURIComponent(u) + '/', function (d) {
+        statusJson('https://chaturbate.com/api/chatvideocontext/' + encodeURIComponent(u) + '/', function (d) {
           var on = !!(d && d.hls_source && (!d.room_status || d.room_status === 'public'));
           cb({ online: on, picture: 'https://roomimg.stream.highwebmedia.com/ri/' + encodeURIComponent(u) + '.jpg?t=' + Math.floor(Date.now() / 60000) });
         }, function () { cb(null); });
@@ -2827,7 +2889,7 @@
       roomStatus: function (element, cb) {
         var user = element.username || String(element.name || '').replace(/\s*[(—].*$/, '');
         if (!user) { cb(null); return; }
-        fetchJson('https://www.cam4.com/rest/v1.0/profile/' + encodeURIComponent(user) + '/streamInfo', function (d) {
+        statusJson('https://www.cam4.com/rest/v1.0/profile/' + encodeURIComponent(user) + '/streamInfo', function (d) {
           cb({
             online: !!(d && (d.edgeURL || d.cdnURL)),
             picture: 'https://snapshots.xcdnpro.com/thumbnails/' + encodeURIComponent(user) + '?t=' + Math.floor(Date.now() / 60000)
@@ -2995,23 +3057,35 @@
         var self = this;
         self.findModel(user, function (m) { cb(m ? self.edgeHost(m) : ''); });
       },
-      roomStatus: function (element, cb) {
+      roomStatus: function (element, cb, opts) {
         var self = this;
+        var noPic = !!(opts && opts.noPic);
         var user = element.username || '';
         if (!user) {
           var um = /stream_([^\/]+)\/playlist/.exec(element.video || '');
           if (um) user = um[1];
         }
         if (!user) { cb(null); return; }
-        self.findModel(user, function (m) {
-          var host = m ? self.edgeHost(m) : '';
-          var master = host ? self.hlsUrl(host, user) : (element.video || '');
-          var pic = m ? self.thumbUrl(m) : '';
-          if (!/^https?:\/\//i.test(master)) { cb({ online: false, picture: pic }); return; }
-          fetchText(master, function (txt) {
-            cb({ online: !!(txt && txt.indexOf('#EXTM3U') !== -1), picture: pic });
-          }, function () { cb({ online: false, picture: pic }); }, { 'Accept': '*/*' });
-        });
+        var slow = function () {
+          self.findModel(user, function (m) {
+            var host = m ? self.edgeHost(m) : '';
+            var master = host ? self.hlsUrl(host, user) : (element.video || '');
+            var pic = m ? self.thumbUrl(m) : '';
+            if (!/^https?:\/\//i.test(master)) { cb({ online: false, picture: pic }); return; }
+            statusGet(master, { 'Accept': '*/*' }, function (txt) {
+              cb({ online: !!(txt && txt.indexOf('#EXTM3U') !== -1), picture: pic });
+            }, function () { cb({ online: false, picture: pic }); });
+          });
+        };
+        var saved = String(element.video || '');
+        if (!/^https?:\/\//i.test(saved)) { slow(); return; }
+        // быстрый путь: сохранённый хост ещё жив - онлайн за один запрос, без перебора 4 вкладок
+        statusGet(saved, { 'Accept': '*/*' }, function (txt) {
+          if (!(txt && txt.indexOf('#EXTM3U') !== -1)) { slow(); return; }
+          if (noPic) { cb({ online: true, picture: '' }); return; }
+          cb({ online: true, picture: '' }, true);
+          self.findModel(user, function (m) { cb({ online: true, picture: m ? self.thumbUrl(m) : '' }); });
+        }, slow);
       },
       getVideoUrl: function (element, success, error) {
         var self = this;
@@ -3414,12 +3488,15 @@
         push(/"avatarUrl":"(https?:[^"]+)"/.exec(t));
         return out;
       },
-      roomStatus: function (element, cb) {
+      roomStatus: function (element, cb, opts) {
         var self = this;
         var id = String(element.video || '');
         if (!/^\d+$/.test(id)) { cb(null); return; }
         var master = 'https://edge-hls.doppiocdn.media/hls/' + id + '/master/' + id + '_auto.m3u8?playlistType=lowLatency';
         var resolve = function (on) {
+          // статус отдаём сразу, а долгий поиск картинки (скан списков, страница комнаты) идёт после и по необходимости
+          if (opts && opts.noPic) { cb({ online: on, picture: '' }); return; }
+          cb({ online: on, picture: '' }, true);
           var user = element.username || String(element.name || '').replace(/\s*\(.*$/, '');
           var pics = [], seen = {};
           var add = function (x) { if (x && typeof x === 'string' && !seen[x]) { seen[x] = 1; pics.push(x.indexOf('//') === 0 ? 'https:' + x : x); } };
@@ -3451,9 +3528,9 @@
           });
         };
         // оффлайн/приват: плейлист отдаёт 404 - это не повод пропускать поиск картинки
-        fetchText(master, function (txt) {
+        statusGet(master, { 'Accept': '*/*' }, function (txt) {
           resolve(!!(txt && txt.indexOf('#EXTM3U') !== -1));
-        }, function () { resolve(false); }, { 'Accept': '*/*' });
+        }, function () { resolve(false); });
       }
     },
 
@@ -3890,7 +3967,7 @@
             cb(room && room.stream ? room : null);
           }, function () { cb(null); }, { 'Accept': 'text/html,application/xhtml+xml,*/*' });
         };
-        fetchJson(self.baseUrl + '/api/v1/chat/react/' + encodeURIComponent(name), function (j) {
+        (apiOnly ? statusJson : fetchJson)(self.baseUrl + '/api/v1/chat/react/' + encodeURIComponent(name), function (j) {
           var room = null;
           if (j && j.stream) room = j;
           else if (j && j.data && j.data.stream) room = j.data;
