@@ -298,6 +298,8 @@
   }
 
   var CORS_PROXY = 'https://pisi.lampasochka.workers.dev/?url=';
+  // Свой прокси только для xHamster (см. proxy.js). Формат: 'https://адрес/?url='. Пусто - используется воркер выше
+  var XH_PROXY = 'https://proxy.ethiodeploy.app/?url=';
 
   // Безопасный GET запрос через Lampa.Reguest.native с поддержкой опционального CORS-прокси
   function fetchText(url, success, error, customHeaders) {
@@ -530,8 +532,8 @@
 
       // Android: все источники сразу во внешний плеер (встроенный WebView-плеер часть ссылок не тянет). Остальные платформы не трогаем
       try {
-        if (/^blob:/i.test(streamUrl)) {
-          // blob: (Stripchat через MediaSource) внешний плеер открыть не может - только встроенный
+        if (/^blob:/i.test(streamUrl) || (extra && extra.inner)) {
+          // blob: (Stripchat через MediaSource) и источники с обязательными заголовками (xHamster) внешний плеер не потянет - только встроенный
           // 'lampa' понимают и старые, и новые сборки Lampa ('inner' - только новые)
           video.launch_player = 'lampa';
           try { if (Lampa.Player && Lampa.Player.runas) Lampa.Player.runas('lampa'); } catch (e) { }
@@ -2166,6 +2168,332 @@
     }
   };
 
+  // ============================================
+  // xHamster: логирование, браузерные заголовки, расшифровка ссылок
+  // ============================================
+  // Лог xHamster копится только в памяти (window.__xhLog, последние 500 строк), в консоль Lampa ничего не выводится
+  var XH_BASE = 'https://ru.xhamster.com';
+  var XH_UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Mobile Safari/537.36';
+  var xhT0 = Date.now();
+  var xhEnvLogged = false;
+  var xhDirect103 = false;
+
+  function xhLog(level, msg) {
+    msg = String(msg === undefined ? '' : msg).replace(/</g, '\u2039').replace(/>/g, '\u203a');
+    try {
+      var buf = window.__xhLog = window.__xhLog || [];
+      buf.push('+' + (Date.now() - xhT0) + 'ms [' + level + '] ' + msg);
+      if (buf.length > 500) buf.shift();
+    } catch (e) { }
+  }
+
+  function xhErr(e) {
+    if (e === undefined || e === null) return 'пусто';
+    if (typeof e === 'string') return e.slice(0, 300);
+    var t = '';
+    try {
+      t = 'status=' + (e.status !== undefined ? e.status : (e.code || '?')) + ' text=' + String(e.statusText || e.message || e.error || '') +
+        ' resp=' + String(e.responseText || e.body || '').replace(/\s+/g, ' ').slice(0, 200);
+    } catch (x) { }
+    if (!t) { try { t = JSON.stringify(e).slice(0, 300); } catch (x) { t = String(e); } }
+    return t;
+  }
+
+  function xhEnv() {
+    if (xhEnvLogged) return;
+    xhEnvLogged = true;
+    var plat = [];
+    try { ['android', 'webos', 'tizen', 'apple', 'browser'].forEach(function (p) { if (Lampa.Platform.is(p)) plat.push(p); }); } catch (e) { }
+    xhLog('log', 'окружение: платформа=' + (plat.join(',') || '?') + ' cors_proxy=' + (Lampa.Storage.get('pisi_cors_proxy', false) === true) +
+      ' proxy_fallback=' + (Lampa.Storage.get('pisi_proxy_fallback', true) !== false) + ' worker=' + CORS_PROXY);
+    try { xhLog('log', 'UA устройства: ' + navigator.userAgent); } catch (e) { }
+    xhLog('log', 'UA для запросов: ' + XH_UA);
+  }
+
+  function xhIsAndroid() {
+    try { return !!Lampa.Platform.is('android'); } catch (e) { return false; }
+  }
+
+  // Набор заголовков из реального HAR (мобильный Chrome). Без cookie: в HAR их не было
+  function xhBrowserHeaders(referer) {
+    return {
+      'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8',
+      'Accept-Language': 'ru-RU,ru;q=0.6',
+      'User-Agent': XH_UA,
+      'Referer': referer || (XH_BASE + '/'),
+      'DNT': '1',
+      'Sec-GPC': '1',
+      'Upgrade-Insecure-Requests': '1',
+      'sec-ch-ua': '"Not:A-Brand";v="8", "Chromium";v="156", "Quetta";v="156"',
+      'sec-ch-ua-mobile': '?1',
+      'sec-ch-ua-platform': '"Android"',
+      'sec-ch-ua-platform-version': '"12.0.0"',
+      'sec-ch-ua-model': '"M2102J20SG"',
+      'sec-fetch-dest': 'empty',
+      'sec-fetch-mode': 'navigate',
+      'sec-fetch-site': 'same-origin'
+    };
+  }
+
+  // Прямой запрос: на Android нативный клиент Lampa принимает любые заголовки.
+  // В браузерных WebView (webOS/Tizen) User-Agent, Referer и sec-* выставить нельзя, шлём только Accept*
+  function xhDirectHeaders(referer) {
+    var full = xhBrowserHeaders(referer);
+    if (xhIsAndroid()) return full;
+    return { 'Accept': full['Accept'], 'Accept-Language': full['Accept-Language'] };
+  }
+
+  // Через воркер: всё, что воркер не пропускает сам, едет с префиксом x-proxy- (воркер должен снять префикс, см. worker.js)
+  function xhProxyHeaders(referer) {
+    var full = xhBrowserHeaders(referer);
+    // X-Retry: воркер сам повторит запрос до 3 раз, если сайт ответит 403/429/5xx (см. worker.js)
+    var out = { 'Accept': full['Accept'], 'Accept-Language': full['Accept-Language'], 'X-Retry': '3' };
+    for (var k in full) {
+      if (k === 'Accept' || k === 'Accept-Language') continue;
+      out['x-proxy-' + k.toLowerCase()] = full[k];
+    }
+    return out;
+  }
+
+  // Достаём JSON из window.initials={...}; со строгим учётом строк и экранирования
+  function xhInitials(html) {
+    var at = html.indexOf('window.initials');
+    if (at < 0) return null;
+    var i = html.indexOf('{', at);
+    if (i < 0) return null;
+    var depth = 0, instr = false, esc = false, end = -1;
+    for (var j = i; j < html.length; j++) {
+      var ch = html.charAt(j);
+      if (instr) {
+        if (esc) esc = false;
+        else if (ch === '\\') esc = true;
+        else if (ch === '"') instr = false;
+      } else if (ch === '"') instr = true;
+      else if (ch === '{') depth++;
+      else if (ch === '}') { depth--; if (depth === 0) { end = j; break; } }
+    }
+    if (end < 0) return null;
+    return JSON.parse(html.slice(i, end + 1));
+  }
+
+  // Ищем в данных страницы массив карточек видео (поле pageURL + картинка). Структура у разных страниц отличается
+  function xhFindThumbs(root) {
+    var best = null, seen = 0;
+    (function walk(o, depth) {
+      if (!o || typeof o !== 'object' || depth > 9 || seen > 20000) return;
+      seen++;
+      if (Array.isArray(o)) {
+        if (o.length && o[0] && typeof o[0] === 'object' && o[0].pageURL && (o[0].thumbURL || o[0].imageURL)) {
+          if (!best || o.length > best.length) best = o;
+          return;
+        }
+        for (var a = 0; a < o.length && a < 80; a++) walk(o[a], depth + 1);
+      } else {
+        for (var k in o) walk(o[k], depth + 1);
+      }
+    })(root, 0);
+    return best;
+  }
+
+  function xhFindKey(root, key) {
+    var found, seen = 0;
+    (function walk(o, depth) {
+      if (found !== undefined || !o || typeof o !== 'object' || depth > 9 || seen > 20000) return;
+      seen++;
+      if (!Array.isArray(o) && o[key] !== undefined) { found = o[key]; return; }
+      for (var k in o) walk(o[k], depth + 1);
+    })(root, 0);
+    return found;
+  }
+
+  function xhDur(sec) {
+    sec = parseInt(sec, 10);
+    if (!sec || isNaN(sec)) return '';
+    var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    return (h ? h + ':' + (m < 10 ? '0' : '') + m : m) + ':' + (s < 10 ? '0' : '') + s;
+  }
+
+  // Порт расшифровки ссылок из плеера xHamster: hex, байт 0 - номер алгоритма (1..7), байты 1-4 - seed, остальное XOR с потоком
+  function xhDecodeHex(e) {
+    var t = e.length;
+    if (!(t >= 12 && (t & 1) === 0 && /^[0-9a-fA-F]+$/.test(e))) return null;
+    var b = [], p;
+    for (p = 0; p < t; p += 2) b.push(parseInt(e.substr(p, 2), 16));
+    var algo = b[0];
+    if (algo < 1 || algo > 7) return null;
+    var i = (b[1] | (b[2] << 8) | (b[3] << 16) | (b[4] << 24)) | 0;
+    var O = Math.imul || function (x, y) { var lo = x & 65535, ly = y & 65535, r = ((x >>> 16 & 65535) * ly + lo * (y >>> 16 & 65535) & 65535) << 16; return lo * ly + r | 0; };
+    var gen;
+    if (algo === 1) gen = function () { i = O(i, 1664525) + 0x3c6ef35f | 0; return i & 255; };
+    else if (algo === 2) gen = function () { i |= 0; i ^= i << 13; i ^= i >>> 17; i ^= i << 5; i |= 0; return i & 255; };
+    else if (algo === 3) gen = function () { i = i + 0x9e3779b9 | 0; var x = i; x ^= x >>> 16; x = O(x, 0x85ebca77) | 0; x ^= x >>> 13; x = O(x, 0xc2b2ae3d) | 0; x ^= x >>> 16; return x & 255; };
+    else if (algo === 4) gen = function () { i = i + 0x6d2b79f5 | 0; var x = (i << 7) | (i >>> 25); x = x + 0x9e3779b9 | 0; x ^= x >>> 11; x = O(x, 0x27d4eb2d) | 0; return x & 255; };
+    else if (algo === 5) gen = function () { i |= 0; i ^= i << 7; i ^= i >>> 9; i ^= i << 8; i = i + 0xa5a5a5a5 | 0; return i & 255; };
+    else if (algo === 6) gen = function () { i = O(i, 0x2c9277b5) + 0xac564b05 | 0; return (i ^ (i >>> 18)) >>> (i >>> 27 & 31) & 255; };
+    else gen = function () { i = i + 0x9e3779b9 | 0; var x = i ^ (i << 5); x = O(x, 0x7feb352d) | 0; x ^= x >>> 15; x = O(x, 0x846ca68b) | 0; return x & 255; };
+    var bytes = [];
+    for (p = 5; p < b.length; p++) bytes.push((b[p] ^ gen()) & 255);
+    var pct = '';
+    for (p = 0; p < bytes.length; p++) { var h = bytes[p].toString(16); pct += '%' + (h.length < 2 ? '0' + h : h); }
+    var s;
+    try { s = decodeURIComponent(pct); } catch (x) { s = ''; for (p = 0; p < bytes.length; p++) s += String.fromCharCode(bytes[p]); }
+    return /^[\x20-\x7E]+$/.test(s) ? s : null;
+  }
+
+  function xhDecodeUrl(v) {
+    if (typeof v !== 'string' || !v) return v;
+    var d = xhDecodeHex(v);
+    return d !== null ? d : v;
+  }
+
+  // Плеер заменяет первую часть хоста (video-nss-h -> video-nss-b) по таблице hostMap
+  function xhApplyHost(url, mapped) {
+    if (!url || !mapped) return url;
+    return url.replace(/^(https?:\/\/|\/\/)([^.\/]+)(\.)/, function (m, a, b, c) { return a + mapped + c; });
+  }
+
+  // xHamster сам решает по IP запрашивающего, размывать ли превью (ageVerificationInfo.isBlurredMedia в window.appContext).
+  // Через воркер сайт видит IP Cloudflare (другой регион) и отдаёт размытые превью для пользовательских видео
+  function xhBlurInfo(html) {
+    var b = /"isBlurredMedia"\s*:\s*(true|false)/.exec(html || '');
+    var c = /"country"\s*:\s*"([A-Za-z]{2})"/.exec(html || '');
+    return { blurred: !!(b && b[1] === 'true'), known: !!b, country: c ? c[1].toUpperCase() : '?' };
+  }
+
+  // Запрос страницы xHamster с перебором способов и подробным логом каждой попытки.
+  // Если пришло не то (нет window.initials, челлендж, пустой ответ), пробуем следующий способ: прямой/воркер по кругу
+  function xhGet(url, opt, ok, fail) {
+    opt = opt || {};
+    xhEnv();
+    var proxyOn = Lampa.Storage.get('pisi_cors_proxy', false) === true;
+    // Прямой запрос к xHamster на многих клиентах Lampa всегда падает с 103 (Cloudflare Early Hints), поэтому воркер идёт первым,
+    // а прямой остаётся запасным; после первого же 103 прямые попытки пропускаются до перезапуска
+    var plan = ['proxy', 'proxy', 'direct', 'proxy', 'proxy', 'direct'];
+    if (Lampa.Storage.get('pisi_proxy_fallback', true) === false && !proxyOn) plan = ['direct', 'direct', 'direct'];
+    if (opt.plan) plan = opt.plan;
+    var check = opt.check || function (t) { return t.indexOf('window.initials') >= 0 ? '' : 'в ответе нет window.initials'; };
+    var label = opt.label || 'GET';
+    var reasons = [];
+    var n = 0, t00 = Date.now(), done = false;
+
+    var step = function () {
+      if (done) return;
+      while (n < plan.length && plan[n] === 'direct' && xhDirect103 && plan.indexOf('proxy') >= 0) n++;
+      if (n >= plan.length) {
+        done = true;
+        xhLog('error', label + ': все ' + plan.length + ' попыток неудачны за ' + (Date.now() - t00) + ' мс. Причины: ' + reasons.join(' | '));
+        fail(reasons[reasons.length - 1] || 'нет ответа');
+        return;
+      }
+      var mode = plan[n];
+      n++;
+      var no = n + '/' + plan.length;
+      var t0 = Date.now();
+      var target = mode === 'proxy' ? (XH_PROXY || CORS_PROXY) + encodeURIComponent(url) : url;
+      var headers = mode === 'proxy' ? xhProxyHeaders(opt.referer) : xhDirectHeaders(opt.referer);
+      xhLog('log', label + ' #' + no + ' ' + mode + ' -> ' + url + ' (заголовков: ' + Object.keys(headers).length + ')');
+
+      var finished = false;
+      var next = function (why) {
+        if (finished) return;
+        finished = true;
+        reasons.push('#' + no + ' ' + mode + ': ' + why);
+        xhLog('warn', label + ' #' + no + ' ' + mode + ' неудача за ' + (Date.now() - t0) + ' мс: ' + why);
+        setTimeout(step, 350 * n);
+      };
+
+      try {
+        var req = new Lampa.Reguest();
+        req.native(target, function (res) {
+          if (finished) return;
+          if (res && typeof res === 'object') { try { res = JSON.stringify(res); } catch (e) { } }
+          res = String(res || '');
+          var ms = Date.now() - t0;
+          if (!res) { next('пустой ответ (' + ms + ' мс)'); return; }
+          var bad = check(res);
+          if (bad) {
+            var title = (/<title[^>]*>([^<]*)/i.exec(res) || [])[1] || '';
+            next(bad + '; len=' + res.length + ' title="' + title.replace(/\s+/g, ' ').trim().slice(0, 80) + '"' + (looksBlocked(res) ? ' ПОХОЖЕ НА ЧЕЛЛЕНДЖ/БЛОК' : '') +
+              ' head=' + res.replace(/\s+/g, ' ').slice(0, 200));
+            return;
+          }
+          finished = true;
+          done = true;
+          xhLog('log', label + ' #' + no + ' ' + mode + ' OK за ' + ms + ' мс, len=' + res.length + (n > 1 ? ' (с ' + n + '-й попытки)' : ''));
+          ok(res, mode);
+        }, function (e) {
+          var et = xhErr(e);
+          if (mode === 'direct' && /Invalid response from server:?\s*103|status=103/.test(et) && !xhDirect103) {
+            xhDirect103 = true;
+            xhLog('warn', 'прямой запрос даёт 103 (Cloudflare Early Hints) - на этом клиенте это постоянно, дальше только воркер');
+          }
+          next('ошибка запроса за ' + (Date.now() - t0) + ' мс: ' + et);
+        }, false, { dataType: 'text', timeout: 15000, headers: headers });
+      } catch (ex) {
+        next('исключение: ' + String(ex));
+      }
+    };
+    step();
+  }
+
+  // Диагностика запуска: что отвечает CDN на master/media-плейлист/сегмент (с телефона, как плеер)
+  function xhProbe(master, referer) {
+    var abs = function (rel, base) { try { return new URL(rel, base).href; } catch (e) { return ''; } };
+    var first = function (txt) {
+      var ls = String(txt || '').split(/\r?\n/);
+      for (var i = 0; i < ls.length; i++) { var l = ls[i].trim(); if (l && l.charAt(0) !== '#') return l; }
+      return '';
+    };
+    var get = function (u, hdr, cb, what) {
+      var t0 = Date.now();
+      try {
+        var r = new Lampa.Reguest();
+        r.native(u, function (res) {
+          if (res && typeof res === 'object') { try { res = JSON.stringify(res); } catch (e) { } }
+          res = String(res || '');
+          xhLog('log', 'проверка ' + what + ': OK ' + (Date.now() - t0) + ' мс, len=' + res.length + ' ' + u.slice(-70));
+          cb(res);
+        }, function (e) {
+          xhLog('error', 'проверка ' + what + ': ОШИБКА ' + xhErr(e) + ' ' + u.slice(-70));
+          cb(null);
+        }, false, { dataType: 'text', timeout: 10000, headers: hdr });
+      } catch (ex) { xhLog('error', 'проверка ' + what + ': исключение ' + ex); cb(null); }
+    };
+    var hdr = { 'Accept': '*/*', 'Accept-Language': 'ru-RU,ru;q=0.6' };
+    if (xhIsAndroid()) { hdr['Referer'] = referer; hdr['Origin'] = XH_BASE; hdr['User-Agent'] = XH_UA; }
+    get(master, hdr, function (m) {
+      if (m === null) return;
+      if (!/#EXTM3U/.test(m)) xhLog('error', 'master не похож на плейлист: ' + m.replace(/\s+/g, ' ').slice(0, 150));
+      var v = abs(first(m), master);
+      if (!v) return;
+      get(v, hdr, function (pl) {
+        if (pl === null) return;
+        var map = /#EXT-X-MAP:[^\n]*URI="([^"]+)"/.exec(pl);
+        var seg = abs(map ? map[1] : first(pl), v);
+        if (!seg) return;
+        var h2 = {}; for (var k in hdr) h2[k] = hdr[k]; h2['Range'] = 'bytes=0-1';
+        get(seg, h2, function () { }, 'сегмент');
+      }, 'media-плейлист');
+    }, 'master');
+  }
+
+  // События встроенного плеера Lampa: пишем в лог xHamster, только пока играет наш поток
+  var xhPlaying = { url: '', t: 0 };
+  (function hookPlayerEvents() {
+    try {
+      var L = Lampa.PlayerVideo && Lampa.PlayerVideo.listener;
+      if (!L || !L.follow) return;
+      ['error', 'waiting', 'canplay', 'ended'].forEach(function (ev) {
+        L.follow(ev, function (e) {
+          if (!xhPlaying.url || Date.now() - xhPlaying.t > 3 * 3600 * 1000) return;
+          var d = '';
+          try { d = JSON.stringify(e).slice(0, 300); } catch (x) { d = String(e); }
+          xhLog(ev === 'error' ? 'error' : 'log', 'плеер: ' + ev + ' ' + d);
+        });
+      });
+    } catch (e) { }
+  })();
+
   var Sources = {
     eporner: {
       name: 'Eporner',
@@ -2383,6 +2711,615 @@
         }, function () {
           error('Ошибка загрузки страницы');
         });
+      }
+    },
+
+    xhamster: {
+      name: 'xHamster',
+      baseUrl: 'https://ru.xhamster.com',
+      sorts: [
+        { title: 'Рекомендации', value: '' },
+        { title: 'Новые', value: 'newest' },
+        { title: 'Лучшие за неделю', value: 'best/weekly' },
+        { title: 'Лучшие за месяц', value: 'best/monthly' },
+        { title: 'HD', value: 'hd' },
+        { title: '4K', value: '4k' }
+      ],
+      categories: [{ title: 'Все', slug: '' }],
+      // Группы по темам, как на странице «Категории» xHamster. В меню это отдельные кнопки-разделы со стрелкой ›
+      catGroups: [
+        { title: 'Производство', items: [
+          { title: '3D', slug: 'categories/3d' },
+          { title: 'JAV', slug: 'categories/jav' },
+          { title: 'PMV', slug: 'categories/pmv' },
+          { title: 'POV', slug: 'categories/pov' },
+          { title: 'Passthrough', slug: 'categories/passthrough' },
+          { title: 'Show', slug: 'categories/show' },
+          { title: 'Без цензуры', slug: 'categories/uncensored' },
+          { title: 'Веб-камера', slug: 'categories/webcam' },
+          { title: 'Винтаж', slug: 'categories/vintage' },
+          { title: 'Гонзо', slug: 'categories/gonzo' },
+          { title: 'Домашнее', slug: 'categories/homemade' },
+          { title: 'За кулисами', slug: 'categories/behind-the-scenes' },
+          { title: 'Интерактивное', slug: 'categories/interactive' },
+          { title: 'История', slug: 'categories/story' },
+          { title: 'Крупным планом', slug: 'categories/close-up' },
+          { title: 'Любительницы', slug: 'categories/amateur' },
+          { title: 'Мультфильмы', slug: 'categories/cartoon' },
+          { title: 'Подборка', slug: 'categories/compilation' },
+          { title: 'Подписи', slug: 'categories/caption' },
+          { title: 'Порнозвезды', slug: 'categories/pornstar' },
+          { title: 'Приколы', slug: 'categories/funny' },
+          { title: 'Ретро', slug: 'categories/retro' },
+          { title: 'Хентай', slug: 'categories/hentai' },
+          { title: 'Эротика (Softcore)', slug: 'categories/softcore' },
+          { title: 'Эротика (Erotica)', slug: 'categories/erotica' }
+        ] },
+        { title: 'Действия', items: [
+          { title: '69', slug: 'categories/69' },
+          { title: 'Сперма на ступнях', slug: 'categories/cum-on-feet' },
+          { title: 'Анал', slug: 'categories/anal' },
+          { title: 'Анал в рот', slug: 'categories/ass-to-mouth' },
+          { title: 'Анальная мастурбация', slug: 'categories/anal-masturbation' },
+          { title: 'Анилингус', slug: 'categories/rimjob' },
+          { title: 'Бритье', slug: 'categories/shaving' },
+          { title: 'Буккаке', slug: 'categories/bukkake' },
+          { title: 'Верхом', slug: 'categories/riding' },
+          { title: 'Гейпинг', slug: 'categories/gaping' },
+          { title: 'Глотает сперму', slug: 'categories/cum-swallowing' },
+          { title: 'Глубокая глотка', slug: 'categories/deep-throat' },
+          { title: 'Групповой минет', slug: 'categories/blowbang' },
+          { title: 'Грязные разговоры', slug: 'categories/dirty-talk' },
+          { title: 'Двойное проникновение', slug: 'categories/double-penetration' },
+          { title: 'Ебля в рот', slug: 'categories/face-fuck' },
+          { title: 'Женская мастурбация', slug: 'categories/female-masturbation' },
+          { title: 'Жесткий анал', slug: 'categories/rough-anal' },
+          { title: 'Жесткий секс (Rough sex)', slug: 'categories/rough-sex' },
+          { title: 'Жесткий секс (Brutal sex)', slug: 'categories/brutal-sex' },
+          { title: 'Засветы', slug: 'categories/flashing' },
+          { title: 'Йога', slug: 'categories/yoga' },
+          { title: 'Камшот', slug: 'categories/cumshot' },
+          { title: 'Кончил в рот', slug: 'categories/cum-in-mouth' },
+          { title: 'Крики', slug: 'categories/screaming' },
+          { title: 'Кримпай', slug: 'categories/creampie' },
+          { title: 'Куннилингус', slug: 'categories/cunnilingus' },
+          { title: 'Лизание жопы', slug: 'categories/ass-licking' },
+          { title: 'Лизание киски', slug: 'categories/eating-pussy' },
+          { title: 'Массаж', slug: 'categories/massage' },
+          { title: 'Массаж простаты', slug: 'categories/prostate-massage' },
+          { title: 'Между сисек', slug: 'categories/titty-fucking' },
+          { title: 'Минет', slug: 'categories/blowjob' },
+          { title: 'Миссионерская поза', slug: 'categories/missionary' },
+          { title: 'Наездница', slug: 'categories/cowgirl' },
+          { title: 'Ножницы', slug: 'categories/scissoring' },
+          { title: 'Обмен спермой', slug: 'categories/cumswap' },
+          { title: 'Оргазм', slug: 'categories/orgasm' },
+          { title: 'Пальцами', slug: 'categories/fingering' },
+          { title: 'Пеггинг', slug: 'categories/pegging' },
+          { title: 'Поцелуи', slug: 'categories/kissing' },
+          { title: 'Прелюдия', slug: 'categories/foreplay' },
+          { title: 'Раком', slug: 'categories/doggy-style' },
+          { title: 'Сидение на лице', slug: 'categories/facesitting' },
+          { title: 'Сквирт', slug: 'categories/squirting' },
+          { title: 'Сперма на лице', slug: 'categories/facial' },
+          { title: 'Сперма на сиськах', slug: 'categories/cum-on-tits' },
+          { title: 'Стоны', slug: 'categories/moaning' },
+          { title: 'Стриптиз', slug: 'categories/striptease' },
+          { title: 'Сухой секс', slug: 'categories/dry-humping' },
+          { title: 'Счастливый конец', slug: 'categories/happy-ending' },
+          { title: 'Тверк', slug: 'categories/twerking' },
+          { title: 'Фистинг', slug: 'categories/fisting' },
+          { title: 'Футджоб', slug: 'categories/footjob' },
+          { title: 'Хампинг', slug: 'categories/humping' },
+          { title: 'Хенджоб', slug: 'categories/handjob' },
+          { title: 'Эджинг', slug: 'categories/edging' },
+          { title: 'Экстремальное введение', slug: 'categories/extreme-insertion' }
+        ] },
+        { title: 'Фетиш', items: [
+          { title: 'CEI', slug: 'categories/cei' },
+          { title: 'Ахегао', slug: 'categories/ahegao' },
+          { title: 'БДСМ', slug: 'categories/bdsm' },
+          { title: 'Боди-арт', slug: 'categories/body-paint' },
+          { title: 'Болбастинг', slug: 'categories/ballbusting' },
+          { title: 'Бондаж', slug: 'categories/bondage' },
+          { title: 'Бондаж клейкой лентой', slug: 'categories/tape-bondage' },
+          { title: 'Борьба', slug: 'categories/wrestling' },
+          { title: 'В масле', slug: 'categories/oiled' },
+          { title: 'Воздушный шар', slug: 'categories/balloon' },
+          { title: 'Врезавшиеся трусики', slug: 'categories/wedgie' },
+          { title: 'Гинекологический фетиш', slug: 'categories/gyno-fetish' },
+          { title: 'Гоккун', slug: 'categories/gokkun' },
+          { title: 'Доминирование', slug: 'categories/domination' },
+          { title: 'Еда', slug: 'categories/food' },
+          { title: 'Жмет педаль', slug: 'categories/pedal-pumping' },
+          { title: 'Игры с воском', slug: 'categories/wax-play' },
+          { title: 'Извращения', slug: 'categories/kinky' },
+          { title: 'Контроль оргазма', slug: 'categories/orgasm-control' },
+          { title: 'Контроль сознания', slug: 'categories/mind-control' },
+          { title: 'Курение', slug: 'categories/smoking' },
+          { title: 'Лактация', slug: 'categories/lactating' },
+          { title: 'Лесбийское доминирование', slug: 'categories/lezdom' },
+          { title: 'Мокрые и грязные', slug: 'categories/wet-messy' },
+          { title: 'Молоко', slug: 'categories/milk' },
+          { title: 'На публике', slug: 'categories/dogging' },
+          { title: 'Наказание', slug: 'categories/punishment' },
+          { title: 'Неудобный бондаж', slug: 'categories/predicament-bondage' },
+          { title: 'Пердеж', slug: 'categories/farting' },
+          { title: 'Петплей', slug: 'categories/pet-play' },
+          { title: 'Писсинг', slug: 'categories/pissing' },
+          { title: 'Плевки', slug: 'categories/spitting' },
+          { title: 'Подвешивание в бондаже', slug: 'categories/suspension-bondage' },
+          { title: 'Подмышки', slug: 'categories/armpit' },
+          { title: 'Поклонение ногам', slug: 'categories/foot-worship' },
+          { title: 'Покорные', slug: 'categories/submissive' },
+          { title: 'Поощрение маленького пениса', slug: 'categories/small-penis-encouragement' },
+          { title: 'Порка', slug: 'categories/whipping' },
+          { title: 'Пояс верности', slug: 'categories/chastity' },
+          { title: 'Презерватив', slug: 'categories/condom' },
+          { title: 'Пытки члена', slug: 'categories/cbt' },
+          { title: 'Расовые игры', slug: 'categories/raceplay' },
+          { title: 'Связанные (Hogtied)', slug: 'categories/hogtied' },
+          { title: 'Связанные (Tied up)', slug: 'categories/tied-up' },
+          { title: 'Сисси', slug: 'categories/sissy' },
+          { title: 'Спанкинг', slug: 'categories/spanking' },
+          { title: 'Странная', slug: 'categories/weird' },
+          { title: 'Трамплинг', slug: 'categories/trampling' },
+          { title: 'Удушение', slug: 'categories/smothering' },
+          { title: 'Унижение', slug: 'categories/humiliation' },
+          { title: 'Унижение маленького пениса', slug: 'categories/small-penis-humiliation' },
+          { title: 'Фемдом', slug: 'categories/femdom' },
+          { title: 'Фетиш', slug: 'categories/fetish' },
+          { title: 'Фетиш волос на теле', slug: 'categories/body-hair-fetish' },
+          { title: 'Фетиш живота', slug: 'categories/belly-fetish' },
+          { title: 'Фетиш лица', slug: 'categories/face-fetish' },
+          { title: 'Фетиш рта', slug: 'categories/mouth-fetish' },
+          { title: 'Фетиш рук', slug: 'categories/hand-fetish' },
+          { title: 'Фут фетиш', slug: 'categories/foot-fetish' },
+          { title: 'Футанари', slug: 'categories/futanari' },
+          { title: 'Человеческая мебель', slug: 'categories/human-furniture' },
+          { title: 'Человеческая пепельница', slug: 'categories/human-ashtray' },
+          { title: 'Шибари', slug: 'categories/shibari' },
+          { title: 'Щекотка', slug: 'categories/tickling' },
+          { title: 'Электростимуляция', slug: 'categories/estim' }
+        ] },
+        { title: 'Ориентация', items: [
+          { title: 'Бисексуалы', slug: 'categories/bisexual' },
+          { title: 'Лесбиянки', slug: 'categories/lesbian' }
+        ] },
+        { title: 'Возраст', items: [
+          { title: '18 летние', slug: 'categories/18-year-old' },
+          { title: 'Бабушки', slug: 'categories/granny' },
+          { title: 'Гилфа', slug: 'categories/gilf' },
+          { title: 'Зрелые', slug: 'categories/mature' },
+          { title: 'Красотки', slug: 'categories/babe' },
+          { title: 'Милфа', slug: 'categories/milf' },
+          { title: 'Молодые и старые', slug: 'categories/old-young' },
+          { title: 'Пума', slug: 'categories/cougar' },
+          { title: 'Старики', slug: 'categories/old-man' },
+          { title: 'Тинейджерки', slug: 'categories/teen' }
+        ] },
+        { title: 'Этнос', items: [
+          { title: 'AMWF', slug: 'categories/amwf' },
+          { title: 'Азиатки', slug: 'categories/asian' },
+          { title: 'Американки', slug: 'categories/american' },
+          { title: 'Арабки', slug: 'categories/arab' },
+          { title: 'Африканки', slug: 'categories/african' },
+          { title: 'Дези', slug: 'categories/desi' },
+          { title: 'Еврейки', slug: 'categories/jewish' },
+          { title: 'Европейки', slug: 'categories/european' },
+          { title: 'Латинки', slug: 'categories/latina' },
+          { title: 'Межрасовое', slug: 'categories/interracial' },
+          { title: 'Негры', slug: 'categories/black' },
+          { title: 'ЮАР', slug: 'categories/mzansi' }
+        ] },
+        { title: 'Тело', items: [
+          { title: 'PAWG', slug: 'categories/pawg' },
+          { title: 'SSBBW', slug: 'categories/ssbbw' },
+          { title: 'Ампутантки', slug: 'categories/amputee' },
+          { title: 'Беременные', slug: 'categories/pregnant' },
+          { title: 'Бодибилдерши', slug: 'categories/fbb' },
+          { title: 'Большие жопы', slug: 'categories/big-ass' },
+          { title: 'Большие натуральные сиськи', slug: 'categories/big-natural-tits' },
+          { title: 'Большие соски', slug: 'categories/big-nipples' },
+          { title: 'Большие титьки', slug: 'categories/big-tits' },
+          { title: 'Большой белый член', slug: 'categories/bwc' },
+          { title: 'Большой клитор', slug: 'categories/big-clit' },
+          { title: 'Большой черный член', slug: 'categories/bbc' },
+          { title: 'Большой член', slug: 'categories/big-cock' },
+          { title: 'Великанши', slug: 'categories/giantess' },
+          { title: 'Верблюжья лапка', slug: 'categories/cameltoe' },
+          { title: 'Волосатые', slug: 'categories/hairy' },
+          { title: 'Гермафродитки', slug: 'categories/hermaphrodite' },
+          { title: 'Гибкие', slug: 'categories/flexible' },
+          { title: 'Гигантский член', slug: 'categories/monster-cock' },
+          { title: 'Голые', slug: 'categories/nude' },
+          { title: 'Жопа', slug: 'categories/ass' },
+          { title: 'Загорелые девушки', slug: 'categories/tan-girl' },
+          { title: 'Идеальное тело', slug: 'categories/perfect-body' },
+          { title: 'Карлицы', slug: 'categories/midget' },
+          { title: 'Клитор', slug: 'categories/clit' },
+          { title: 'Красивая девушка', slug: 'categories/beauty' },
+          { title: 'Маленькие сиськи', slug: 'categories/small-tits' },
+          { title: 'Милые', slug: 'categories/cute' },
+          { title: 'Миниатюрные', slug: 'categories/petite' },
+          { title: 'Мускулистые женщины', slug: 'categories/muscular-woman' },
+          { title: 'Ноги', slug: 'categories/legs' },
+          { title: 'Огромные', slug: 'categories/giant' },
+          { title: 'Отвисшие сиськи', slug: 'categories/saggy-tits' },
+          { title: 'Пизда', slug: 'categories/pussy' },
+          { title: 'Пирсинг', slug: 'categories/piercing' },
+          { title: 'Пухлые', slug: 'categories/chubby' },
+          { title: 'Пухлые соски', slug: 'categories/puffy-nipples' },
+          { title: 'Силиконовые сиськи', slug: 'categories/fake-tits' },
+          { title: 'Сиськи', slug: 'categories/tits' },
+          { title: 'Соски', slug: 'categories/nipples' },
+          { title: 'Тату', slug: 'categories/tattoo' },
+          { title: 'Толстушки', slug: 'categories/bbw' },
+          { title: 'Тугая киска', slug: 'categories/tight-pussy' },
+          { title: 'Худые', slug: 'categories/skinny' },
+          { title: 'Экзотика', slug: 'categories/exotic' }
+        ] },
+        { title: 'Волосы', items: [
+          { title: 'Блондинки', slug: 'categories/blonde' },
+          { title: 'Брюнетки', slug: 'categories/brunette' },
+          { title: 'Длинные волосы', slug: 'categories/long-hair' },
+          { title: 'Короткие волосы', slug: 'categories/short-hair' },
+          { title: 'Рыжая', slug: 'categories/redhead' },
+          { title: 'Цветные волосы', slug: 'categories/colored-hair' }
+        ] },
+        { title: 'Количество участников', items: [
+          { title: 'Генгбенг', slug: 'categories/gangbang' },
+          { title: 'Групповой секс', slug: 'categories/group-sex' },
+          { title: 'Оргия', slug: 'categories/orgy' },
+          { title: 'Пара', slug: 'categories/couple' },
+          { title: 'Секс вчетвером', slug: 'categories/foursome' },
+          { title: 'Соло', slug: 'categories/solo' },
+          { title: 'Тройничок', slug: 'categories/threesome' }
+        ] },
+        { title: 'Секс-игрушки', items: [
+          { title: 'Hitachi', slug: 'categories/hitachi' },
+          { title: 'Анальная пробка', slug: 'categories/butt-plug' },
+          { title: 'Анальные бусы', slug: 'categories/anal-beads' },
+          { title: 'Вибратор', slug: 'categories/vibrator' },
+          { title: 'Двойное дилдо', slug: 'categories/double-dildo' },
+          { title: 'Дилдо', slug: 'categories/dildo' },
+          { title: 'Клизма', slug: 'categories/enema' },
+          { title: 'Кляп во рту', slug: 'categories/ball-gagged' },
+          { title: 'Накачка киски', slug: 'categories/pussy-pump' },
+          { title: 'С завязанными глазами', slug: 'categories/blindfolded' },
+          { title: 'Секс-игрушки', slug: 'categories/sex-toy' },
+          { title: 'Секс-машина', slug: 'categories/fucking-machine' },
+          { title: 'Сибиан', slug: 'categories/sybian' },
+          { title: 'Страпон', slug: 'categories/strapon' }
+        ] },
+        { title: 'Одежда', items: [
+          { title: 'Бикини', slug: 'categories/bikini' },
+          { title: 'В джинсах', slug: 'categories/jeans' },
+          { title: 'В маске', slug: 'categories/masked' },
+          { title: 'В чулках', slug: 'categories/stockings' },
+          { title: 'В юбке', slug: 'categories/skirt' },
+          { title: 'Кожа', slug: 'categories/leather' },
+          { title: 'Колготки', slug: 'categories/pantyhose' },
+          { title: 'Комбинезон-боди', slug: 'categories/bodystocking' },
+          { title: 'Кружевное белье', slug: 'categories/lingerie' },
+          { title: 'Латекс', slug: 'categories/latex' },
+          { title: 'Леггинсы', slug: 'categories/leggings' },
+          { title: 'Лифчик', slug: 'categories/bra' },
+          { title: 'На каблуках', slug: 'categories/high-heels' },
+          { title: 'Нейлон', slug: 'categories/nylon' },
+          { title: 'Носки', slug: 'categories/socks' },
+          { title: 'Очки', slug: 'categories/glasses' },
+          { title: 'Перчатки', slug: 'categories/gloves' },
+          { title: 'Спандекс', slug: 'categories/spandex' },
+          { title: 'Стринги', slug: 'categories/thong' },
+          { title: 'Трусики', slug: 'categories/panties' },
+          { title: 'Форма', slug: 'categories/uniform' },
+          { title: 'Чулки в сетку', slug: 'categories/fishnet' },
+          { title: 'Школьная форма', slug: 'categories/school-uniform' }
+        ] },
+        { title: 'Сценарий', items: [
+          { title: 'ASMR', slug: 'categories/asmr' },
+          { title: 'CFNM', slug: 'categories/cfnm' },
+          { title: 'CMNF', slug: 'categories/cmnf' },
+          { title: 'E-girl', slug: 'categories/e-girl' },
+          { title: 'Агент', slug: 'categories/agent' },
+          { title: 'Близняшки', slug: 'categories/twins' },
+          { title: 'Борьба', slug: 'categories/fighting' },
+          { title: 'Босс', slug: 'categories/boss' },
+          { title: 'Вампиры', slug: 'categories/vampire' },
+          { title: 'Вечеринка', slug: 'categories/party' },
+          { title: 'Военные', slug: 'categories/military' },
+          { title: 'Вуайеризм', slug: 'categories/voyeur' },
+          { title: 'Геймерши', slug: 'categories/gamer-girl' },
+          { title: 'Гетто', slug: 'categories/ghetto' },
+          { title: 'Глорихол', slug: 'categories/glory-hole' },
+          { title: 'Голые на публике', slug: 'categories/public-nudity' },
+          { title: 'Горничная', slug: 'categories/maid' },
+          { title: 'Госпожа', slug: 'categories/mistress' },
+          { title: 'Готика', slug: 'categories/gothic' },
+          { title: 'Готовка', slug: 'categories/cook' },
+          { title: 'Девственницы', slug: 'categories/virgin' },
+          { title: 'Девушка', slug: 'categories/girlfriend' },
+          { title: 'День Рождения', slug: 'categories/birthday' },
+          { title: 'День святого Валентина', slug: 'categories/valentines-day' },
+          { title: 'Доктор', slug: 'categories/doctor' },
+          { title: 'Домохозяйки', slug: 'categories/housewife' },
+          { title: 'Жена', slug: 'categories/wife' },
+          { title: 'Жена секс-вайф', slug: 'categories/wife-sharing' },
+          { title: 'Женские драки', slug: 'categories/catfight' },
+          { title: 'Задроты', slug: 'categories/nerd' },
+          { title: 'Зайчик', slug: 'categories/bunny' },
+          { title: 'Застряла', slug: 'categories/stuck' },
+          { title: 'Злодеи', slug: 'categories/baddie' },
+          { title: 'Знаменитости', slug: 'categories/celebrity' },
+          { title: 'Игра', slug: 'categories/game' },
+          { title: 'Измена', slug: 'categories/cheating' },
+          { title: 'Инопланетянки', slug: 'categories/alien' },
+          { title: 'Инструкция по дрочке', slug: 'categories/joi' },
+          { title: 'Кастинг', slug: 'categories/casting' },
+          { title: 'Клоуны', slug: 'categories/clown' },
+          { title: 'Комикс', slug: 'categories/comic' },
+          { title: 'Косплей', slug: 'categories/cosplay' },
+          { title: 'Кукла', slug: 'categories/doll' },
+          { title: 'Куколд', slug: 'categories/cuckold' },
+          { title: 'Мамки', slug: 'categories/mom' },
+          { title: 'Медицина', slug: 'categories/medical' },
+          { title: 'Медсестра', slug: 'categories/nurse' },
+          { title: 'Монашки', slug: 'categories/nun' },
+          { title: 'Монстры', slug: 'categories/monster' },
+          { title: 'Незнакомки', slug: 'categories/stranger' },
+          { title: 'Нимфоманки', slug: 'categories/nympho' },
+          { title: 'Нудизм', slug: 'categories/nudist' },
+          { title: 'Няня', slug: 'categories/babysitter' },
+          { title: 'Обмен женами', slug: 'categories/wife-swap' },
+          { title: 'Обмен телами', slug: 'categories/body-swap' },
+          { title: 'Обратный генгбенг', slug: 'categories/reverse-gangbang' },
+          { title: 'Остановка времени', slug: 'categories/time-stop' },
+          { title: 'Официантки', slug: 'categories/waitress' },
+          { title: 'Папочка', slug: 'categories/daddy' },
+          { title: 'Пародия', slug: 'categories/parody' },
+          { title: 'Первый раз', slug: 'categories/first-time' },
+          { title: 'Пикап', slug: 'categories/pick-up' },
+          { title: 'Под юбкой', slug: 'categories/upskirt' },
+          { title: 'Полиция', slug: 'categories/police' },
+          { title: 'Правда или действие', slug: 'categories/truth-or-dare' },
+          { title: 'Принцесса', slug: 'categories/princess' },
+          { title: 'Прослушивание', slug: 'categories/audition' },
+          { title: 'Публичный секс', slug: 'categories/public-sex' },
+          { title: 'Рабыни', slug: 'categories/slave' },
+          { title: 'Разговор', slug: 'categories/interview' },
+          { title: 'Рождество', slug: 'categories/xmas' },
+          { title: 'Ролевая игра', slug: 'categories/role-play' },
+          { title: 'Романтика', slug: 'categories/romantic' },
+          { title: 'Сантехник', slug: 'categories/plumber' },
+          { title: 'Свадьба', slug: 'categories/wedding' },
+          { title: 'Свингеры', slug: 'categories/swingers' },
+          { title: 'Секретарша', slug: 'categories/secretary' },
+          { title: 'Соблазнение', slug: 'categories/seduce' },
+          { title: 'Соседка', slug: 'categories/neighbor' },
+          { title: 'Спортивные', slug: 'categories/sport' },
+          { title: 'Средние века', slug: 'categories/medieval' },
+          { title: 'Страстная', slug: 'categories/passionate' },
+          { title: 'Студентки', slug: 'categories/coed' },
+          { title: 'Супергероини', slug: 'categories/superhero' },
+          { title: 'Сюрприз', slug: 'categories/surprise' },
+          { title: 'Табу', slug: 'categories/taboo' },
+          { title: 'Танцы', slug: 'categories/dance' },
+          { title: 'Ужасы', slug: 'categories/horror' },
+          { title: 'Уроки секса', slug: 'categories/sex-instruction' },
+          { title: 'Утренний секс', slug: 'categories/morning' },
+          { title: 'Ученицы', slug: 'categories/student' },
+          { title: 'Учительница', slug: 'categories/teacher' },
+          { title: 'Фантазия', slug: 'categories/fantasy' },
+          { title: 'Хардкор', slug: 'categories/hardcore' },
+          { title: 'Хэллоуин', slug: 'categories/halloween' },
+          { title: 'Чирлидерши', slug: 'categories/cheerleader' },
+          { title: 'Шаловливые', slug: 'categories/naughty' },
+          { title: 'Эмо', slug: 'categories/emo' },
+          { title: 'Эскорт', slug: 'categories/escort' }
+        ] },
+        { title: 'Местоположение', items: [
+          { title: 'Автобус', slug: 'categories/bus' },
+          { title: 'Бассейн', slug: 'categories/pool' },
+          { title: 'Больница', slug: 'categories/hospital' },
+          { title: 'В ванной', slug: 'categories/bathroom' },
+          { title: 'В душе', slug: 'categories/shower' },
+          { title: 'В машине', slug: 'categories/car' },
+          { title: 'В офисе', slug: 'categories/office' },
+          { title: 'В поезде', slug: 'categories/train' },
+          { title: 'Деревня', slug: 'categories/village' },
+          { title: 'Джунгли', slug: 'categories/jungle' },
+          { title: 'Колледж', slug: 'categories/college' },
+          { title: 'На кухне', slug: 'categories/kitchen' },
+          { title: 'На пляже', slug: 'categories/beach' },
+          { title: 'На улице', slug: 'categories/outdoor' },
+          { title: 'На ферме', slug: 'categories/farm' },
+          { title: 'Отель', slug: 'categories/hotel' },
+          { title: 'Под водой', slug: 'categories/underwater' },
+          { title: 'Сауна', slug: 'categories/sauna' },
+          { title: 'Спортзал', slug: 'categories/gym' },
+          { title: 'Такси', slug: 'categories/taxi' },
+          { title: 'Туалет', slug: 'categories/toilet' },
+          { title: 'Тюрьма', slug: 'categories/prison' },
+          { title: 'Фитнес', slug: 'categories/fitness' }
+        ] }
+      ],
+      buildUrl: function (params) {
+        var page = params.page || 1;
+        var base = XH_BASE;
+        if (params.search) {
+          // Как на сайте: слова через '+', регистр не важен (в HAR: /search/alysa+gap, дальше ?page=N)
+          var q = String(params.search).replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '').toLowerCase();
+          return base + '/search/' + encodeURIComponent(q).replace(/%20/g, '+') + (page > 1 ? '?page=' + page : '');
+        }
+        var path = params.cat || params.sort || '';
+        if (path) return base + '/' + path + (page > 1 ? '/' + page : '');
+        return base + (page > 1 ? '/' + page : '/');
+      },
+      loadList: function (params, success, error) {
+        var url = this.buildUrl(params);
+        xhLog('log', '=== список: page=' + (params.page || 1) + ' cat=' + (params.cat || '-') + ' sort=' + (params.sort || '-') + ' search=' + (params.search || '-'));
+        var process = function (html, mode) {
+          var list = [], via = 'initials';
+          var data = null;
+          try { data = xhInitials(html); } catch (e) { xhLog('error', 'список: JSON window.initials не разобран: ' + String(e) + ' (len=' + html.length + ')'); }
+
+          if (data) {
+            var thumbs = xhFindThumbs(data);
+            if (thumbs) {
+              for (var i = 0; i < thumbs.length; i++) {
+                var t = thumbs[i];
+                if (!t || !t.pageURL || t.videoType && t.videoType !== 'video') continue;
+                list.push({
+                  name: t.title || 'Видео',
+                  picture: t.thumbURL || t.imageURL || '',
+                  video: t.pageURL,
+                  preview: t.trailerFallbackUrl || '',
+                  time: xhDur(t.duration),
+                  needParse: true,
+                  source: 'xhamster',
+                  bookmark: {}
+                });
+              }
+            } else {
+              xhLog('error', 'список: массив карточек не найден. Ключи initials: ' + Object.keys(data).slice(0, 25).join(','));
+            }
+          }
+
+          // запасной путь: ссылки на видео прямо из HTML
+          if (!list.length) {
+            via = 'dom';
+            try {
+              var doc = new DOMParser().parseFromString(html, 'text/html');
+              var as = doc.querySelectorAll('a[href*="/videos/"]');
+              var seen = {};
+              for (var j = 0; j < as.length; j++) {
+                var a = as[j], href = a.getAttribute('href') || '';
+                if (!href || seen[href]) continue;
+                var img = a.querySelector('img');
+                if (!img) continue;
+                seen[href] = 1;
+                list.push({
+                  name: (img.getAttribute('alt') || a.getAttribute('title') || 'Видео').trim(),
+                  picture: img.getAttribute('src') || img.getAttribute('data-src') || '',
+                  video: absUrl(href, XH_BASE),
+                  time: '',
+                  needParse: true,
+                  source: 'xhamster',
+                  bookmark: {}
+                });
+              }
+            } catch (e) { xhLog('error', 'список: запасной разбор HTML упал: ' + String(e)); }
+          }
+
+          var pages = 100;
+          try {
+            // На ленте число страниц лежит в paginationProps, на поиске - в paginationComponent / pagination (maxPages)
+            var pg = data && (xhFindKey(data, 'paginationProps') || xhFindKey(data, 'paginationComponent') || xhFindKey(data, 'pagination'));
+            var lastPg = pg && (pg.lastPageNumber || pg.maxPages);
+            if (lastPg) pages = Math.min(parseInt(lastPg, 10) || 100, 1000);
+          } catch (e) { }
+
+          if (list.length) {
+            xhLog('log', 'список: карточек ' + list.length + ' (' + via + ', через ' + mode + '), страниц ' + pages);
+            success({ results: Utils.fixList(list), collection: true, total_pages: pages });
+          } else {
+            xhLog('error', 'список: 0 карточек. ' + pdbgHtml(html));
+            error();
+          }
+        };
+
+        xhGet(url, { label: 'список' }, function (html, mode) {
+          try {
+            var bl = xhBlurInfo(html);
+            xhLog('log', 'список: isBlurredMedia=' + (bl.known ? bl.blurred : '?') + ' country=' + bl.country + ' через ' + mode);
+          } catch (e) { xhLog('error', 'список: диагностика blur упала: ' + String(e)); }
+          try {
+            process(html, mode);
+          } catch (e) {
+            xhLog('error', 'список: исключение при разборе: ' + (e && e.stack ? e.stack : String(e)));
+            error();
+          }
+        }, function () { error(); });
+      },
+      getVideoUrl: function (element, success, error) {
+        xhLog('log', '=== видео: ' + element.video);
+        xhGet(element.video, {
+          label: 'видео',
+          referer: XH_BASE + '/',
+          check: function (t) {
+            return t.indexOf('xplayerSettings') >= 0 ? '' : 'в ответе нет xplayerSettings';
+          }
+        }, function (html, mode) {
+          var data;
+          try { data = xhInitials(html); } catch (e) {
+            xhLog('error', 'видео: JSON window.initials не разобран: ' + String(e));
+            error('Не удалось разобрать страницу видео');
+            return;
+          }
+          var xs = data && (data.xplayerSettings || data.xplayerSettings2);
+          if (!xs || !xs.sources) {
+            xhLog('error', 'видео: нет xplayerSettings.sources. Ключи: ' + (data ? Object.keys(data).slice(0, 30).join(',') : 'нет данных'));
+            error('Источники видео не найдены');
+            return;
+          }
+          var src = xs.sources, hm = data.hostMap || {};
+          var qualityMap = {}, master = '', undecoded = 0;
+
+          var fix = function (raw, key) {
+            var u = xhDecodeUrl(raw);
+            if (typeof u === 'string' && /^[0-9a-fA-F]{12,}$/.test(u)) { undecoded++; return ''; }
+            u = xhApplyHost(u, hm[key]);
+            return u || '';
+          };
+
+          try {
+            if (src.hls) {
+              ['h264', 'av1'].forEach(function (codec) {
+                if (!src.hls[codec] || !src.hls[codec].url) return;
+                var u = fix(src.hls[codec].url, 'hls.' + codec);
+                xhLog('log', 'видео: hls.' + codec + ' -> ' + (u || 'НЕ РАСШИФРОВАНО'));
+                // av1 на ТВ и старых WebView не играет, берём только как запасной, если h264 нет
+                if (u && codec === 'h264') master = u;
+                if (u && !master && codec === 'av1') master = u;
+              });
+            }
+            var std = (src.standard && src.standard.h264) || [];
+            for (var i = 0; i < std.length; i++) {
+              var it = std[i];
+              if (!it || !it.url || !/^\d+p$/.test(it.quality || '')) continue;
+              var u2 = fix(it.url, 'standard.h264.' + it.quality + '.prime');
+              if (u2 && /\.m3u8/i.test(u2)) qualityMap[it.quality] = u2;
+              else xhLog('warn', 'видео: качество ' + it.quality + ' пропущено: ' + (u2 || 'не расшифровано'));
+            }
+          } catch (ex) {
+            xhLog('error', 'видео: исключение при расшифровке: ' + String(ex));
+          }
+
+          if (undecoded) xhLog('error', 'видео: не расшифровано ссылок: ' + undecoded + ' (возможно, сменился алгоритм в плеере)');
+
+          // от меньшего к большему, как привыкла Lampa
+          var ordered = {};
+          Object.keys(qualityMap).sort(function (a, b) { return parseInt(a, 10) - parseInt(b, 10); }).forEach(function (k) { ordered[k] = qualityMap[k]; });
+          if (master) ordered['Авто'] = master;
+
+          var main = master || qualityDefault(qualityMap);
+          if (!main) {
+            xhLog('error', 'видео: ни одной рабочей ссылки. hls=' + JSON.stringify(Object.keys(src.hls || {})) + ' standard=' + JSON.stringify(Object.keys(src.standard || {})));
+            error('Ссылка на видео не найдена');
+            return;
+          }
+          // Если Lampa выбрала качество по настройке - играем его, иначе авто-мастер
+          var pick = qualityDefault(qualityMap) || main;
+          xhLog('log', 'видео: качества ' + Object.keys(ordered).join(', ') + '; играем ' + pick.slice(-60));
+          xhPlaying.url = pick; xhPlaying.t = Date.now();
+          // проверка CDN в фоне, не задерживая запуск
+          try { xhProbe(master || pick, XH_BASE + '/'); } catch (e) { }
+          success(pick, ordered, {
+            headers: { 'Referer': XH_BASE + '/', 'Origin': XH_BASE, 'User-Agent': XH_UA },
+            inner: true
+          });
+        }, function (why) { error('xHamster не отдал страницу видео'); });
       }
     },
 
@@ -7540,9 +8477,19 @@
 
       // Группы категорий (например «Фетиши и кинки») - отдельные кнопки, внутри могут быть подгруппы
       if (src.catGroups && src.catGroups.length) {
-        var build = function (list) {
+        // Разделы (группы) помечены стрелкой › и подписью, чтобы было видно: это не конечная категория, а список подкатегорий.
+        // crumb - путь «Категории › Раздел › Подраздел» для заголовка списка внутри
+        var build = function (list, path) {
           return list.map(function (c) {
-            if (c.items) return { title: c.title, submenu: build(c.items) };
+            if (c.items) {
+              var crumb = path + ' › ' + c.title;
+              return {
+                title: c.title + ' ›',
+                subtitle: 'Раздел категорий · ' + countLeaves(c.items),
+                crumb: crumb,
+                submenu: build(c.items, crumb)
+              };
+            }
             return {
               title: c.title,
               selected: currentParams.cat === c.slug,
@@ -7557,8 +8504,19 @@
             };
           });
         };
+        var countLeaves = function (items) {
+          var n = 0;
+          items.forEach(function (c) { n += c.items ? countLeaves(c.items) : 1; });
+          return n;
+        };
         src.catGroups.forEach(function (g) {
-          menu.push({ title: g.title, submenu: build(g.items) });
+          var crumb = 'Категории › ' + g.title;
+          menu.push({
+            title: g.title + ' ›',
+            subtitle: 'Раздел категорий · ' + countLeaves(g.items),
+            crumb: crumb,
+            submenu: build(g.items, crumb)
+          });
         });
       }
 
@@ -7601,7 +8559,7 @@
 
       src.loadList(params, function (json) {
         Utils.fixCards(json.results);
-        json.menu = _this.buildFilterMenu(key, params);
+        try { json.menu = _this.buildFilterMenu(key, params); } catch (e) { json.menu = []; try { console.error('pisi menu', e); } catch (x) { } }
         success(json);
       }, error);
     };
@@ -7899,7 +8857,7 @@
                 onBack: back,
                 onSelect: function (b) {
                   if (b.submenu) {
-                    showSub(b.title, b.submenu, function () { showSub(title, list, back); });
+                    showSub(b.crumb || b.title, b.submenu, function () { showSub(title, list, back); });
                     return;
                   }
                   var p = b.params;
@@ -7917,7 +8875,7 @@
                 }
               });
             };
-            showSub(a.title, a.submenu, function () { comp.filter(); });
+            showSub(a.crumb || a.title, a.submenu, function () { comp.filter(); });
           } else {
             comp.filter();
           }
