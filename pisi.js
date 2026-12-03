@@ -1027,38 +1027,319 @@
     });
   }
 
-  function menu(target, card_data) {
-    var bookmarked = isBookmarked(card_data);
-    var cm = [{
-      title: bookmarked ? 'Удалить из закладок' : 'В закладки'
-    }];
+  // ===== Папки в закладках =====
+  // Хранение: pisi_bookmark_folders = [{id, title, items:[ключи видео]}], ключ = источник|video.
+  // Сами видео лежат в pisi_bookmarks_list как раньше, папка только ссылается на них.
+  var FOLDERS_KEY = 'pisi_bookmark_folders';
+  var FOLDER_IMG = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#2b2b2e"/><path d="M72 64a8 8 0 0 1 8-8h50l14 16h96a8 8 0 0 1 8 8v66a8 8 0 0 1-8 8H80a8 8 0 0 1-8-8z" fill="#5a5a60"/></svg>');
+  var FOLDER_NEW_IMG = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#2b2b2e"/><path d="M160 58v64M128 90h64" stroke="#8a8a92" stroke-width="10" stroke-linecap="round"/></svg>');
 
-    if (card_data.history_uid) {
-      cm.push({
-        title: 'Удалить из истории',
-        history: true
-      });
+  function bkey(el) { return ((el && el.source) || '') + '|' + ((el && el.video) || ''); }
+  function getFolders() {
+    var f = Lampa.Storage.get(FOLDERS_KEY, []);
+    return f instanceof Array ? f : [];
+  }
+  function saveFolders(list) { Lampa.Storage.set(FOLDERS_KEY, list); }
+  function folderById(id) {
+    var list = getFolders();
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+  function inFolder(folder, el) { return !!folder && (folder.items || []).indexOf(bkey(el)) !== -1; }
+  function setInFolder(id, el, on) {
+    var list = getFolders(), k = bkey(el);
+    list.forEach(function (f) {
+      if (f.id !== id) return;
+      f.items = (f.items || []).filter(function (x) { return x !== k; });
+      if (on) f.items.unshift(k);
+    });
+    saveFolders(list);
+  }
+  function purgeFromFolders(el) {
+    var list = getFolders(), k = bkey(el), changed = false;
+    list.forEach(function (f) {
+      var n = (f.items || []).filter(function (x) { return x !== k; });
+      if (n.length !== (f.items || []).length) { f.items = n; changed = true; }
+    });
+    if (changed) saveFolders(list);
+  }
+  function addFolder(title) {
+    var list = getFolders();
+    var f = { id: Lampa.Utils.uid(8), title: title, items: [] };
+    list.push(f);
+    saveFolders(list);
+    return f;
+  }
+  function promptNewFolder(back_to, done) {
+    Lampa.Input.edit({ title: 'Название папки', free: true, nosave: true, nomic: true, value: '' }, function (name) {
+      Lampa.Controller.toggle(back_to || 'content');
+      name = String(name || '').replace(/^\s+|\s+$/g, '');
+      done(name ? addFolder(name) : null);
+    });
+  }
+
+  // Авто-группы: «Трансляции» (стрим-сайты) и разбивка остального по сайтам
+  function isLiveEl(el) {
+    var s = Sources[el && el.source];
+    return !!(s && (s.roomStatus || /\(Live\)/i.test(String(s.name || ''))));
+  }
+  function srcLabel(key) {
+    var s = Sources[key];
+    return s ? String(s.name).replace(/\s*\([^)]*\)\s*$/, '') : (key || 'Другое');
+  }
+  function unfiledOf(bookmarks) {
+    var folders = getFolders();
+    return bookmarks.filter(function (b) {
+      return !folders.some(function (f) { return inFolder(f, b); });
+    });
+  }
+  function folderItems(bookmarks, id) {
+    id = String(id || '');
+    if (id === 'auto:all') return bookmarks.slice();
+    if (id.indexOf('auto:') === 0) {
+      var rest = unfiledOf(bookmarks);
+      if (id === 'auto:live') return rest.filter(isLiveEl);
+      if (id === 'auto:video') return rest.filter(function (b) { return !isLiveEl(b); });
+      if (id.indexOf('auto:src:') === 0) {
+        var key = id.slice(9);
+        return rest.filter(function (b) { return (b.source || '') === key && !isLiveEl(b); });
+      }
+      return [];
     }
+    var f = folderById(id);
+    if (!f) return [];
+    return bookmarks.filter(function (b) { return inFolder(f, b); });
+  }
+  function folderElement(id, title, items, auto, isNew) {
+    var cover = '';
+    for (var i = 0; i < items.length && !cover; i++) {
+      var p = items[i].picture;
+      if (p && String(p).indexOf('data:') !== 0) cover = p;
+    }
+    return {
+      name: title,
+      picture: cover || (isNew ? FOLDER_NEW_IMG : FOLDER_IMG),
+      video: 'pisi-folder:' + id,
+      source: '',
+      pisi_folder: isNew ? '' : id,
+      pisi_folder_new: !!isNew,
+      pisi_folder_auto: !!auto,
+      quality: isNew ? '' : items.length + ' шт.'
+    };
+  }
+  // Содержимое экрана закладок: корень (папки + остальное) или одна папка
+  function bookmarksView(bookmarks, folderId) {
+    if (folderId) return folderItems(bookmarks, folderId);
+    var out = [];
+    out.push(folderElement('new', 'Новая папка', [], false, true));
+    getFolders().forEach(function (f) {
+      out.push(folderElement(f.id, f.title, folderItems(bookmarks, f.id), false));
+    });
+    var rest = unfiledOf(bookmarks);
+    var mode = Lampa.Storage.get('pisi_bookmarks_auto', 'source');
+    if (mode === 'type' || mode === 'source') {
+      var live = rest.filter(isLiveEl);
+      var vids = rest.filter(function (b) { return !isLiveEl(b); });
+      if (live.length) out.push(folderElement('auto:live', 'Трансляции', live, true));
+      if (mode === 'type') {
+        if (vids.length) out.push(folderElement('auto:video', 'Видео', vids, true));
+      } else {
+        var order = [], bySrc = {};
+        vids.forEach(function (b) {
+          var k = b.source || '';
+          if (!bySrc[k]) { bySrc[k] = []; order.push(k); }
+          bySrc[k].push(b);
+        });
+        order.forEach(function (k) { out.push(folderElement('auto:src:' + k, srcLabel(k), bySrc[k], true)); });
+      }
+      if (bookmarks.length) out.push(folderElement('auto:all', 'Все закладки', bookmarks, true));
+    } else {
+      rest.forEach(function (b) { out.push(b); });
+    }
+    return out;
+  }
 
+  // Перезагрузить текущий экран закладок после изменений (папки, галочки)
+  function refreshBookmarks() {
+    try {
+      var act = Lampa.Activity.active();
+      if (!act || act.sourceKey !== 'bookmarks' || act.component !== 'pisi_view_' + Defined.use_api) return;
+      if (Lampa.Activity.replace) Lampa.Activity.replace({ page: 1 });
+    } catch (e) { }
+  }
+
+  function ensureFolderStyle() {
+    if (typeof document === 'undefined' || !document.head || document.getElementById('pisi-folder-style')) return;
+    var st = document.createElement('style');
+    st.id = 'pisi-folder-style';
+    st.textContent = '.pisi-folder-badge{position:absolute;left:0.4em;top:0.4em;max-width:90%;padding:0.2em 0.55em;border-radius:0.4em;' +
+      'background:rgba(220,60,110,0.92);color:#fff;font-size:0.75em;line-height:1.3;white-space:nowrap;overflow:hidden;' +
+      'text-overflow:ellipsis;pointer-events:none;z-index:3;}';
+    document.head.appendChild(st);
+  }
+
+  function openFolder(element) {
+    Lampa.Activity.push({
+      title: 'Закладки - ' + element.name,
+      url: 'bookmarks',
+      sourceKey: 'bookmarks',
+      folder: element.pisi_folder,
+      component: 'pisi_view_' + Defined.use_api,
+      page: 1
+    });
+  }
+
+  function currentController() {
+    try { var en = Lampa.Controller.enabled(); if (en && en.name) return en.name; } catch (e) { }
+    return 'content';
+  }
+
+  // Меню папки по лонгтапу: переименовать / удалить (автогруппы не редактируются)
+  function folderMenu(element) {
+    if (element.pisi_folder_new) return;
+    if (element.pisi_folder_auto) {
+      Lampa.Noty.show('Автогруппа. Включается и выбирается в настройках: Клубничка 18+ - Автогруппировка закладок');
+      return;
+    }
+    var back_to = currentController();
+    var back = function () { Lampa.Controller.toggle(back_to); };
     Lampa.Select.show({
-      title: 'Меню',
-      items: cm,
-      onSelect: function (m) {
-        if (m.history) {
-          Api.history(card_data, function () {
-            Lampa.Noty.show('Удалено из истории');
+      title: element.name,
+      items: [
+        { title: 'Переименовать', act: 'rename' },
+        { title: 'Удалить папку', act: 'delete' }
+      ],
+      onSelect: function (it) {
+        if (it.act === 'rename') {
+          Lampa.Input.edit({ title: 'Название папки', free: true, nosave: true, nomic: true, value: element.name }, function (name) {
+            Lampa.Controller.toggle(back_to);
+            name = String(name || '').replace(/^\s+|\s+$/g, '');
+            if (!name) return;
+            var list = getFolders();
+            list.forEach(function (f) { if (f.id === element.pisi_folder) f.title = name; });
+            saveFolders(list);
+            refreshBookmarks();
           });
         } else {
-          Api.bookmark(card_data, !bookmarked, function () {
-            Lampa.Noty.show(bookmarked ? 'Удалено из закладок' : 'Добавлено в закладки');
+          Lampa.Select.show({
+            title: 'Удалить папку «' + element.name + '»?',
+            items: [
+              { title: 'Удалить (видео останутся в закладках)', ok: true },
+              { title: 'Отмена', ok: false }
+            ],
+            onSelect: function (c) {
+              back();
+              if (!c.ok) return;
+              saveFolders(getFolders().filter(function (f) { return f.id !== element.pisi_folder; }));
+              Lampa.Noty.show('Папка удалена');
+              refreshBookmarks();
+            },
+            onBack: back
           });
         }
-        Lampa.Controller.toggle('content');
       },
-      onBack: function () {
-        Lampa.Controller.toggle('content');
-      }
+      onBack: back
     });
+  }
+
+  // Карточка папки (и карточка «Новая папка») в сетке закладок
+  function folderCardRender(card, element) {
+    ensureFolderStyle();
+    var el = card && card.render ? card.render() : card;
+    var put = function () {
+      var $view = $(el).find('.card__view').first();
+      if (!$view.length) return false;
+      if (!$view.find('.pisi-folder-badge').length) {
+        $view.append($('<div class="pisi-folder-badge"></div>').text(element.pisi_folder_new ? 'Создать' : 'Папка'));
+      }
+      return true;
+    };
+    if (!put()) setTimeout(put, 150);
+    card.onEnter = function () {
+      Utils.hidePreview();
+      if (element.pisi_folder_new) {
+        var back_to = currentController();
+        promptNewFolder(back_to, function (f) {
+          if (f) { Lampa.Noty.show('Папка создана'); refreshBookmarks(); }
+        });
+        return;
+      }
+      openFolder(element);
+    };
+    card.onMenu = function () { folderMenu(element); };
+  }
+
+  // Чекбоксы папок для меню карточки. touch - вызывается при любом изменении
+  function folderCheckItems(card_data, touch) {
+    return getFolders().map(function (f) {
+      return {
+        title: f.title,
+        checkbox: true,
+        checked: inFolder(f, card_data),
+        folder_id: f.id,
+        onCheck: function () {
+          var was = inFolder(folderById(f.id), card_data);
+          // кладём в папку - значит видео должно быть и в закладках
+          if (!was && !isBookmarked(card_data)) Api.bookmark(card_data, true);
+          setInFolder(f.id, card_data, !was);
+          if (touch) touch();
+        }
+      };
+    });
+  }
+
+  function menu(target, card_data, onChange) {
+    var back_to = currentController();
+    var changed = false;
+    var touch = function () { changed = true; };
+    var finish = function () {
+      Lampa.Controller.toggle(back_to);
+      if (changed && typeof onChange === 'function') setTimeout(onChange, 50);
+    };
+
+    var show = function () {
+      var bookmarked = isBookmarked(card_data);
+      var items = [{ title: bookmarked ? 'Удалить из закладок' : 'В закладки', bm: true }];
+      items.push({ title: 'Папки', separator: true });
+      folderCheckItems(card_data, touch).forEach(function (it) { items.push(it); });
+      items.push({ title: 'Новая папка', newfolder: true });
+      if (card_data.history_uid) items.push({ title: 'Удалить из истории', history: true });
+
+      Lampa.Select.show({
+        title: 'Меню',
+        items: items,
+        onSelect: function (m) {
+          if (m.separator || m.checkbox) return;
+          if (m.newfolder) {
+            Lampa.Controller.toggle(back_to);
+            promptNewFolder(back_to, function (f) {
+              if (f) {
+                if (!isBookmarked(card_data)) Api.bookmark(card_data, true);
+                setInFolder(f.id, card_data, true);
+                touch();
+                Lampa.Noty.show('Папка создана, видео добавлено');
+              }
+              show();
+            });
+            return;
+          }
+          if (m.history) {
+            Api.history(card_data, function () {
+              Lampa.Noty.show('Удалено из истории');
+            });
+            touch();
+          } else if (m.bm) {
+            Api.bookmark(card_data, !bookmarked, function () {
+              Lampa.Noty.show(bookmarked ? 'Удалено из закладок' : 'Добавлено в закладки');
+            });
+            touch();
+          }
+          finish();
+        },
+        onBack: finish
+      });
+    };
+    show();
   }
 
   var Utils = {
@@ -1072,7 +1353,10 @@
     applyGrid: applyGrid,
     refreshGrid: refreshGrid,
     fixList: fixList,
-    menu: menu
+    menu: menu,
+    bookmarksView: bookmarksView,
+    folderCardRender: folderCardRender,
+    refreshBookmarks: refreshBookmarks
   };
 
   // ---------- Помощники для источников Vtrahe / Lenporno / Ebasos / XXXPerevod ----------
@@ -7286,11 +7570,14 @@
 
       if (key === 'bookmarks') {
         var bookmarks = Lampa.Storage.get('pisi_bookmarks_list', []);
-        Utils.fixCards(bookmarks);
+        var bmResults = Utils.bookmarksView(bookmarks, params.folder);
+        Utils.fixCards(bmResults);
         success({
-          results: Utils.fixList(bookmarks),
+          results: Utils.fixList(bmResults),
           collection: true,
-          total_pages: 1
+          total_pages: 1,
+          pisi_empty: !bookmarks.length,
+          pisi_folder_view: !!params.folder
         });
         return;
       }
@@ -7341,6 +7628,7 @@
         bookmarks = bookmarks.filter(function (b) {
           return b.video !== element.video;
         });
+        purgeFromFolders(element);
       }
       Lampa.Storage.set('pisi_bookmarks_list', bookmarks);
       if (call) call(true);
@@ -7475,8 +7763,9 @@
         comp.render().find('.category-full').addClass('mapping--grid cols--3');
         Utils.applyGrid(comp.render().find('.category-full'));
 
-        if (!data.results.length && object.sourceKey === 'bookmarks') {
-          Lampa.Noty.show('Удерживайте ОК на видео для добавления в закладки.', { time: 8000 });
+        if (object.sourceKey === 'bookmarks') {
+          if (data.pisi_empty) Lampa.Noty.show('Удерживайте ОК на видео для добавления в закладки или в папку.', { time: 8000 });
+          else if (data.pisi_folder_view && !data.results.length) Lampa.Noty.show('Папка пуста. Удерживайте ОК на видео в закладках и отметьте эту папку.', { time: 8000 });
         }
       }, this.empty.bind(this));
     };
@@ -7516,11 +7805,16 @@
     };
 
     comp.cardRender = function (obj, element, card) {
+      if (element && (element.pisi_folder || element.pisi_folder_new)) {
+        if (String(element.picture || '').indexOf('data:') !== 0) attachImageRetry(card, element);
+        Utils.folderCardRender(card, element);
+        return;
+      }
       attachImageRetry(card, element);
       if (object.sourceKey === 'bookmarks' || object.sourceKey === 'history') addSourceBadge(card, element);
       if (object.sourceKey === 'bookmarks') trackRoom(card, element);
       card.onMenu = function (target, card_data) {
-        return Utils.menu(target, card_data);
+        return Utils.menu(target, card_data, object.sourceKey === 'bookmarks' ? Utils.refreshBookmarks : null);
       };
 
       card.onEnter = function () {
@@ -7702,6 +7996,20 @@
         }
       }
     ];
+    items.push({ title: 'Папки', separator: true });
+    folderCheckItems(card_data, null).forEach(function (it) { items.push(it); });
+    var searchBack = currentController();
+    items.push({
+      title: 'Новая папка',
+      onSelect: function () {
+        promptNewFolder(searchBack, function (f) {
+          if (!f) return;
+          if (!isBookmarked(card_data)) Api.bookmark(card_data, true);
+          setInFolder(f.id, card_data, true);
+          Lampa.Noty.show('Папка создана, видео добавлено');
+        });
+      }
+    });
     if (card_data.history_uid) {
       items.push({
         title: 'Удалить из истории',
@@ -7845,21 +8153,18 @@
       Lampa.SettingsApi.addParam({
         component: 'pisi',
         param: {
-          name: 'pisi_sc_quality',
+          name: 'pisi_bookmarks_auto',
           type: 'select',
           values: {
-            'max': 'Максимальное',
-            '1080': '1080p',
-            '720': '720p',
-            '480': '480p',
-            '360': '360p',
-            '240': '240p'
+            'off': 'Выкл (плоский список)',
+            'type': 'Трансляции и видео',
+            'source': 'Трансляции и по сайтам'
           },
-          "default": 'max'
+          "default": 'source'
         },
         field: {
-          name: 'Stripchat и CamSoda: качество',
-          description: 'Берётся ближайшее из доступных у модели. Если лагает - выбери ниже'
+          name: 'Автогруппировка закладок',
+          description: 'Закладки вне ваших папок раскладываются по авто-папкам. Папка «Все закладки» показывает всё'
         }
       });
 
