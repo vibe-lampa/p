@@ -9166,7 +9166,8 @@
       loadList: function (params, success, error) {
         fetchText(this.buildUrl(params), function (html) {
           try {
-            wrapList(Sources.sxyprn.parseCards(html), params, success, error);
+            // поиск сайта листается так же, как теги (?page=смещение), поэтому не передаём search в wrapList: он ставит total_pages = 1
+            wrapList(Sources.sxyprn.parseCards(html), { page: params.page }, success, error);
           } catch (e) {
             error();
           }
