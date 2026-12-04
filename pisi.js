@@ -8584,6 +8584,79 @@
     rule34gen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z"/></svg>'
   };
 
+  // Кеш иконок сайтов: превращаем favicon в data: URI и держим в хранилище, чтобы в меню они не подгружались каждый раз
+  var ICON_TTL = 30 * 24 * 3600 * 1000;
+  var iconCache = null;
+
+  function iconDomain(src) {
+    return src && src.baseUrl ? src.baseUrl.replace(/^https?:\/\//, '').split('/')[0] : '';
+  }
+
+  function iconUrl(domain) {
+    return 'https://www.google.com/s2/favicons?domain=' + encodeURIComponent(domain) + '&sz=64';
+  }
+
+  function iconStore() {
+    if (!iconCache) {
+      try { iconCache = Lampa.Storage.get('pisi_icon_cache', {}); } catch (e) { iconCache = {}; }
+      if (!iconCache || typeof iconCache !== 'object' || Array.isArray(iconCache)) iconCache = {};
+    }
+    return iconCache;
+  }
+
+  function cachedIcon(domain) {
+    var e = iconStore()[domain];
+    return e && e.u ? e.u : '';
+  }
+
+  function warmIcons() {
+    var store = iconStore(), now = Date.now(), todo = [], seen = {}, i = 0, dirty = false;
+    Object.keys(Sources).forEach(function (k) {
+      var d = iconDomain(Sources[k]);
+      if (!d || seen[d]) return;
+      seen[d] = true;
+      var e = store[d];
+      if (!e || !e.u || now - (e.t || 0) > ICON_TTL) todo.push(d);
+    });
+    if (!todo.length) return;
+
+    function save() {
+      dirty = false;
+      try { Lampa.Storage.set('pisi_icon_cache', store); } catch (e) { }
+    }
+
+    function next() {
+      if (i >= todo.length) { if (dirty) save(); return; }
+      var d = todo[i++], img = new Image(), done = false, t = null;
+      function fin() {
+        if (done) return;
+        done = true;
+        clearTimeout(t);
+        img.onload = img.onerror = null;
+        if (dirty && i % 6 === 0) save();
+        setTimeout(next, 200);
+      }
+      t = setTimeout(fin, 8000);
+      img.onload = function () {
+        try {
+          var w = img.naturalWidth || 0, h = img.naturalHeight || 0;
+          if (w && h) {
+            var c = document.createElement('canvas');
+            c.width = w; c.height = h;
+            c.getContext('2d').drawImage(img, 0, 0);
+            store[d] = { u: c.toDataURL('image/png'), t: Date.now() };
+            dirty = true;
+          }
+        } catch (e) { }
+        fin();
+      };
+      img.onerror = fin;
+      img.crossOrigin = 'anonymous';
+      img.src = iconUrl(d);
+    }
+    next();
+  }
+
   function getSourceIcon(key) {
     if (SourceIcons[key] && (key === 'all' || key === 'bookmarks' || key === 'history')) {
       return SourceIcons[key];
@@ -8591,7 +8664,7 @@
     var src = Sources[key];
     if (src && src.baseUrl) {
       var domain = src.baseUrl.replace(/^https?:\/\//, '').split('/')[0];
-      return '<img src="https://www.google.com/s2/favicons?domain=' + encodeURIComponent(domain) + '&sz=64" style="width:1.65em;height:1.65em;display:block;object-fit:contain;border-radius:0.25em;" alt="">';
+      return '<img src="' + (cachedIcon(domain) || iconUrl(domain)) + '" style="width:1.65em;height:1.65em;display:block;object-fit:contain;border-radius:0.25em;" alt="">';
     }
     return SourceIcons[key] || DefaultSourceIcon;
   }
@@ -8608,7 +8681,10 @@
           used[item.key] = true;
           config.push({
             key: item.key,
-            enabled: item.enabled !== false
+            enabled: item.enabled !== false,
+            auto: item.auto === true,
+            forced: item.forced === true,
+            why: item.why || ''
           });
         }
       });
@@ -8638,6 +8714,255 @@
   function saveSourcesConfig(config) {
     Lampa.Storage.set('pisi_sources_config', config);
   }
+
+  // ============================================
+  // АВТОПРОВЕРКА ИСТОЧНИКОВ
+  // ============================================
+  // Источник отключается, только если провал явный и повторный:
+  //  1) список видео не отдался (ошибка/пусто/таймаут) 2 раза подряд, либо
+  //  2) на всех пробных видео (минимум 2) getVideoUrl упал или CDN явно отказал (403/404/410).
+  // «Не знаю» (таймаут проверки видео, сбой без кода ответа, blob:, ссылки с заголовками) источник не трогает.
+  // Если упали ВСЕ источники (нет сети, VPN, DNS) - ничего не отключаем.
+  // Отключённый автоматом помечен auto:true: при следующей проверке сам включится обратно, если заработал.
+  // Включённый вручную (forced:true) автопроверка больше не трогает.
+  var AutoCheck = (function () {
+    var TTL = 6 * 3600 * 1000;
+    var LIST_TRIES = 2;
+    var LIST_GUARD = 130000;
+    var VIDEO_GUARD = 60000;
+    var RETRY_DELAY = 5000;
+    var VIDEO_GAP = 1500;
+    var CONCURRENCY = 3;
+    var running = false;
+
+    function enabled() {
+      return Lampa.Storage.get('pisi_autocheck', true) !== false;
+    }
+
+    function offline() {
+      return typeof navigator !== 'undefined' && navigator.onLine === false;
+    }
+
+    function guard(ms, start, done) {
+      var fin = false, t = null;
+      function end(r) {
+        if (fin) return;
+        fin = true;
+        clearTimeout(t);
+        done(r);
+      }
+      t = setTimeout(function () { end({ ok: false, timeout: true }); }, ms);
+      try { start(end); } catch (e) { end({ ok: false }); }
+    }
+
+    function loadFirstPage(src, left, cb) {
+      guard(LIST_GUARD, function (end) {
+        src.loadList({ page: 1, search: '' }, function (json) {
+          var r = json && json.results;
+          end(r && r.length ? { ok: true, results: r } : { ok: false });
+        }, function () { end({ ok: false }); });
+      }, function (res) {
+        if (res.ok || left <= 1) { cb(res); return; }
+        setTimeout(function () { loadFirstPage(src, left - 1, cb); }, RETRY_DELAY);
+      });
+    }
+
+    function pickSamples(list) {
+      var out = [], i;
+      for (i = 0; i < list.length && out.length < 3; i += 2) if (list[i]) out.push(list[i]);
+      if (out.length < 2 && list[1]) out.push(list[1]);
+      return out;
+    }
+
+    // тот же выбор ссылки, что в play(): MP4 приоритетнее HLS
+    function pickUrl(url, qmap) {
+      if (preferMp4() && qmap && Object.keys(qmap).length) {
+        var mp4 = {}, has = false;
+        for (var k in qmap) {
+          if (!/\.m3u8/i.test(String(qmap[k]))) { mp4[k] = qmap[k]; has = true; }
+        }
+        if (has) return qualityDefault(mp4) || url;
+      }
+      return url;
+    }
+
+    // 'ok' | 'bad' | 'skip' (не удалось определить)
+    function checkOne(src, el, cb) {
+      var settled = false, t = null;
+      function fin(r) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(t);
+        cb(r);
+      }
+      t = setTimeout(function () { fin('skip'); }, VIDEO_GUARD);
+
+      function verify(url, qmap, extra) {
+        if (!url) { fin('bad'); return; }
+        url = pickUrl(String(url), qmap);
+        if (!/^https?:\/\//i.test(url)) { fin('ok'); return; }
+        if (extra && (extra.inner || extra.headers)) { fin('ok'); return; }
+        var done = function (alive) { fin(alive ? 'ok' : 'bad'); };
+        if (/\.m3u8/i.test(url)) probeHls(url, done);
+        else probeMedia(url, done);
+      }
+
+      try {
+        if (el.needParse && src.getVideoUrl) {
+          src.getVideoUrl(el, verify, function () { fin('bad'); });
+        } else if (el.qualitys) {
+          verify(qualityDefault(el.qualitys), el.qualitys);
+        } else {
+          verify(el.video, {});
+        }
+      } catch (e) { fin('skip'); }
+    }
+
+    // 'bad' только если плохи все пробные видео и их >= 2
+    function checkVideos(src, results, done) {
+      var samples = pickSamples(results), bad = 0, i = 0;
+      function next() {
+        if (i >= samples.length) { done(bad >= 2 && bad === samples.length ? 'bad' : 'ok'); return; }
+        checkOne(src, samples[i++], function (r) {
+          if (r !== 'bad') { done('ok'); return; }
+          bad++;
+          setTimeout(next, VIDEO_GAP);
+        });
+      }
+      next();
+    }
+
+    function checkSource(key, cb) {
+      var src = Sources[key];
+      if (!src || !src.loadList) { cb({ key: key, ok: true }); return; }
+      loadFirstPage(src, LIST_TRIES, function (res) {
+        if (!res.ok) { cb({ key: key, ok: false, why: 'list' }); return; }
+        checkVideos(src, res.results, function (verdict) {
+          cb(verdict === 'bad' ? { key: key, ok: false, why: 'cdn' } : { key: key, ok: true });
+        });
+      });
+    }
+
+    // источники одного сайта (eporner/eporner_gay и т.п.) идут по очереди, чтобы не ловить лимиты
+    function hostOf(key) {
+      var m = /^https?:\/\/([^\/]+)/i.exec(String((Sources[key] && Sources[key].baseUrl) || ''));
+      return m ? m[1].replace(/^www\./, '') : key;
+    }
+
+    function pool(tasks, limit, worker, done) {
+      var i = 0, active = 0, finished = 0, total = tasks.length;
+      if (!total) { done(); return; }
+      function next() {
+        while (active < limit && i < total) {
+          (function (t) {
+            active++;
+            worker(t, function () {
+              active--;
+              finished++;
+              if (finished === total) done(); else next();
+            });
+          })(tasks[i++]);
+        }
+      }
+      next();
+    }
+
+    function names(keys) {
+      return keys.map(function (k) { return Sources[k] ? Sources[k].name : k; });
+    }
+
+    function apply(keys, results, manual) {
+      var failed = [], alive = [];
+      keys.forEach(function (k) {
+        if (!results[k]) return;
+        if (results[k].ok) alive.push(k); else failed.push(k);
+      });
+
+      var outage = offline() || (keys.length >= 3 && failed.length === keys.length);
+      var cfg = getSourcesConfig(), off = [], on = [];
+
+      cfg.forEach(function (it) {
+        var r = results[it.key];
+        if (!r || it.forced) return;
+        if (!r.ok && it.enabled && !outage) {
+          it.enabled = false; it.auto = true; it.why = r.why || 'list';
+          off.push(it.key);
+        } else if (r.ok && !it.enabled && it.auto) {
+          it.enabled = true; it.auto = false; it.why = '';
+          on.push(it.key);
+        }
+      });
+
+      if (off.length || on.length) saveSourcesConfig(cfg);
+      if (!outage) Lampa.Storage.set('pisi_autocheck_ts', Date.now());
+
+      if (outage) {
+        if (manual) Lampa.Noty.show('Проверка прервана: похоже, нет сети или не работает ничего. Источники не тронуты');
+        return;
+      }
+      if (off.length) {
+        Lampa.Noty.show('Автопроверка: отключено ' + names(off).join(', ') + '. Вернуть: Настройки - Редактировать источники');
+      } else if (manual) {
+        var still = failed.filter(function (k) { return off.indexOf(k) < 0; });
+        Lampa.Noty.show(still.length
+          ? 'Проверка завершена. Не отвечают (уже отключены): ' + names(still).join(', ')
+          : 'Проверка завершена: все источники работают');
+      }
+      if (on.length) Lampa.Noty.show('Автопроверка: снова работают ' + names(on).join(', ') + ', включены обратно');
+    }
+
+    function run(opts) {
+      opts = opts || {};
+      if (running) {
+        if (opts.manual) Lampa.Noty.show('Проверка источников уже идёт');
+        return;
+      }
+      if (offline()) {
+        if (opts.manual) Lampa.Noty.show('Нет сети: проверка отложена');
+        return;
+      }
+
+      var keys = [];
+      getSourcesConfig().forEach(function (it) {
+        if (it.forced) return;
+        if (it.enabled || it.auto) keys.push(it.key);
+      });
+      if (!keys.length) return;
+
+      running = true;
+      if (opts.manual) Lampa.Noty.show('Проверяю источники: ' + keys.length + '. Это займёт до пары минут');
+
+      var groups = {}, order = [], results = {};
+      keys.forEach(function (k) {
+        var h = hostOf(k);
+        if (!groups[h]) { groups[h] = []; order.push(h); }
+        groups[h].push(k);
+      });
+
+      pool(order, CONCURRENCY, function (h, next) {
+        var list = groups[h], i = 0;
+        (function one() {
+          if (i >= list.length) { next(); return; }
+          checkSource(list[i++], function (r) {
+            results[r.key] = r;
+            setTimeout(one, VIDEO_GAP);
+          });
+        })();
+      }, function () {
+        running = false;
+        try { apply(keys, results, opts.manual); } catch (e) { }
+      });
+    }
+
+    function schedule() {
+      if (!enabled()) return;
+      var last = parseInt(Lampa.Storage.get('pisi_autocheck_ts', 0), 10) || 0;
+      if (Date.now() - last < TTL) return;
+      setTimeout(function () { if (enabled()) run({}); }, 15000);
+    }
+
+    return { run: run, schedule: schedule, enabled: enabled };
+  })();
 
   function ApiDirect() {
     var _this = this;
@@ -9469,7 +9794,8 @@
 
             var row = $('<div class="pisi-edit-row' + (item.enabled ? '' : ' is-disabled') + '"></div>');
             var ico = $('<div class="pisi-edit-ico">' + getSourceIcon(item.key) + '</div>');
-            var title = $('<div class="pisi-edit-title"></div>').text(src.name);
+            var autoNote = function () { return item.auto ? ' - ' + (item.why === 'cdn' ? 'видео не воспроизводится' : 'не отвечает') : ''; };
+            var title = $('<div class="pisi-edit-title"></div>').text(src.name + autoNote());
             var actions = $('<div class="pisi-edit-actions"></div>');
             var upBtn = $('<div class="pisi-edit-btn selector">' + arrowUpSvg + '</div>');
             var downBtn = $('<div class="pisi-edit-btn selector">' + arrowDownSvg + '</div>');
@@ -9497,6 +9823,16 @@
 
             checkBtn.on('hover:enter', function () {
               item.enabled = !item.enabled;
+              if (item.enabled) {
+                if (item.auto) item.forced = true;
+                item.auto = false;
+                item.why = '';
+              } else {
+                item.auto = false;
+                item.forced = false;
+                item.why = '';
+              }
+              title.text(src.name + autoNote());
               saveSourcesConfig(config);
               checkBtn.toggleClass('active', item.enabled);
               row.toggleClass('is-disabled', !item.enabled);
@@ -9544,6 +9880,34 @@
         },
         onChange: function () {
           openSourcesEditor();
+        }
+      });
+
+      Lampa.SettingsApi.addParam({
+        component: 'pisi',
+        param: {
+          name: 'pisi_autocheck',
+          type: 'trigger',
+          "default": true
+        },
+        field: {
+          name: 'Автопроверка источников',
+          description: 'При запуске проверяет, отдаёт ли сайт список и играет ли видео. Нерабочие источники отключаются сами, включить обратно можно вручную'
+        }
+      });
+
+      Lampa.SettingsApi.addParam({
+        component: 'pisi',
+        param: {
+          name: 'pisi_autocheck_run',
+          type: 'button'
+        },
+        field: {
+          name: 'Проверить источники сейчас',
+          description: 'Запустить проверку вручную и показать, что не отвечает'
+        },
+        onChange: function () {
+          AutoCheck.run({ manual: true });
         }
       });
 
@@ -9766,6 +10130,8 @@
       add();
       addFilter();
       addSettings();
+      try { AutoCheck.schedule(); } catch (e) { }
+      setTimeout(function () { try { warmIcons(); } catch (e) { } }, 3000);
       try {
         Lampa.Storage.listener.follow('change', function (e) {
           if (e && e.name === 'pisi_cols') Utils.refreshGrid();
