@@ -1,6 +1,13 @@
 (function () {
   'use strict';
 
+  // Логи выключены по умолчанию. Включить: Lampa.Storage.set('pisi_debug', true)
+  function __pisiLog() {
+    try {
+      if (Lampa.Storage.get('pisi_debug', false) === true && window.console) console.log.apply(console, arguments);
+    } catch (e) { }
+  }
+
   var Defined = {
     use_api: 'direct',
     version: '1.0.0'
@@ -406,6 +413,18 @@
     doRequest(0, targetUrl, false);
   }
 
+  // Для сайтов, где прямой запрос всегда даёт 103 (Cloudflare Early Hints): сразу воркер, без заведомо проваленной прямой попытки.
+  // На Android такая попытка ещё и открывает сайт в WebView-окне (проверка возраста/челлендж). Прямой запрос остаётся запасным
+  function fetchWorkerFirst(url, success, error, customHeaders) {
+    if (Lampa.Storage.get('pisi_cors_proxy', false) === true || Lampa.Storage.get('pisi_proxy_fallback', true) === false) {
+      fetchText(url, success, error, customHeaders);
+      return;
+    }
+    fetchText(CORS_PROXY + encodeURIComponent(url), success, function () {
+      fetchText(url, success, error, customHeaders);
+    }, customHeaders);
+  }
+
   function fetchJson(url, success, error, customHeaders) {
     fetchText(url, function (text) {
       try {
@@ -612,19 +631,20 @@
   // Результат пишется в консоль Lampa строками «Pisi imgdiag ...» (всего две проверки за сессию)
   var imgDiagCount = 0;
   function diagImage(url) {
+    try { if (Lampa.Storage.get('pisi_debug', false) !== true) return; } catch (e) { return; }
     if (imgDiagCount >= 4 || !/rdtcdn\.com|phncdn\.com/.test(url)) return;
     imgDiagCount++;
     var run = function (tag, headers) {
       try {
         var req = new Lampa.Reguest();
         req.native(url, function () {
-          console.log('Pisi imgdiag', tag, 'OK', url.slice(0, 90));
+          __pisiLog('Pisi imgdiag', tag, 'OK', url.slice(0, 90));
         }, function (e) {
           var st = '';
           try { st = (e && (e.status || e.statusText)) || JSON.stringify(e).slice(0, 120); } catch (x) { }
-          console.log('Pisi imgdiag', tag, 'ERR', st, url.slice(0, 90));
+          __pisiLog('Pisi imgdiag', tag, 'ERR', st, url.slice(0, 90));
         }, false, { dataType: 'text', timeout: 8000, headers: headers });
-      } catch (err) { console.log('Pisi imgdiag', tag, 'EXC', String(err)); }
+      } catch (err) { __pisiLog('Pisi imgdiag', tag, 'EXC', String(err)); }
     };
     var acc = 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8';
     run('no-referer', { 'Accept': acc });
@@ -1512,7 +1532,7 @@
   // ---- Диагностика: консоль Lampa (Настройки -> Другое -> Консоль), буфер window.__pisiLog ----
   function pdbg(tag, msg) {
     var line = '[PISI ' + tag + '] ' + msg;
-    try { console.log(line); } catch (e) { }
+    try { __pisiLog(line); } catch (e) { }
     try {
       var buf = window.__pisiLog = window.__pisiLog || [];
       buf.push(line);
@@ -1765,7 +1785,7 @@
     sess: null,
     dbg: function (m) {
       // в консоль Lampa (вкладка Other); Noty - только если включить pisi_sc_debug_noty
-      try { console.log('[SC] ' + m); } catch (e) { }
+      try { __pisiLog('[SC] ' + m); } catch (e) { }
       try { if (Lampa.Storage.get('pisi_sc_debug_noty', false) === true) Lampa.Noty.show('SC: ' + m); } catch (e) { }
     },
 
@@ -7296,7 +7316,7 @@
         return 'https://pornone.com/' + (page > 1 ? page + '/' : '');
       },
       loadList: function (params, success, error) {
-        fetchText(this.buildUrl(params), function (html) {
+        fetchWorkerFirst(this.buildUrl(params), function (html) {
           try {
             var parser = new DOMParser();
             var doc = parser.parseFromString(html, 'text/html');
@@ -7353,23 +7373,593 @@
         }, error);
       },
       getVideoUrl: function (element, success, error) {
-        fetchText(element.video, function (html) {
-          var matches = html.match(/<source[^>]+src="([^"]+\.mp4[^"]*)"[^>]*>/g) || [];
-          var qualityMap = {};
-          matches.forEach(function (tag) {
-            var srcM = tag.match(/src="([^"]+)"/);
-            var labelM = tag.match(/label="([^"]+)"/) || tag.match(/res="(\d+)"/);
-            if (!srcM) return;
-            var u = srcM[1];
-            var q = labelM ? (labelM[1].indexOf('p') === -1 ? labelM[1] + 'p' : labelM[1]) : '480p';
-            qualityMap[q] = u;
+        // CDN (s*.pornone.com) отдаёт mp4 только с Referer сайта, а подпись в ссылке привязана к IP того, кто открыл страницу.
+        // Cloudflare шлёт 103 Early Hints, прямой запрос страницы падает, fetchText уходит на воркер -> ссылка подписана под IP воркера,
+        // и с телефона даёт 403. Поэтому: прямая проверка с Referer, при отказе страница ещё раз через прокси (с тем же UA), видео - только напрямую
+        var PO_REF = 'https://pornone.com/';
+        var PO_HDR = { 'Referer': PO_REF, 'Origin': 'https://pornone.com' };
+        try { if (xhIsAndroid() && navigator.userAgent) PO_HDR['User-Agent'] = navigator.userAgent; } catch (e) { }
+
+        var parse = function (html) {
+          var map = {};
+          var seen = {};
+          var fix = function (u) { return String(u).replace(/&amp;/g, '&').replace(/\\\//g, '/'); };
+          // высота из имени файла (..._1920x1080_4000k.mp4) -> ярлык в стиле сайта (406 у них считается 480p)
+          var labelByUrl = function (u) {
+            var rm = u.match(/_(\d+)x(\d+)_/);
+            if (!rm) return '480p';
+            var h = Math.min(parseInt(rm[1], 10), parseInt(rm[2], 10)) || parseInt(rm[2], 10);
+            return (h <= 360 ? 360 : h <= 480 ? 480 : h <= 720 ? 720 : h <= 1080 ? 1080 : 2160) + 'p';
+          };
+          var add = function (q, u) {
+            if (!u || seen[u]) return;
+            seen[u] = true;
+            // два файла с одним ярлыком: второй получает суффикс, ничего не теряем
+            var key = q;
+            if (map[key]) key = q + ' (' + (parseInt(u.replace(/^.*_(\d+)k\.mp4.*$/, '$1'), 10) || 'alt') + 'k)';
+            if (!map[key]) map[key] = u;
+          };
+          // 1) все <source> с label/res
+          var tags = html.match(/<source\b[^>]*>/gi) || [];
+          tags.forEach(function (tag) {
+            var srcM = tag.match(/\bsrc="([^"]+)"/i);
+            if (!srcM || !/\.mp4/i.test(srcM[1])) return;
+            var labelM = tag.match(/\blabel="([^"]+)"/i);
+            var resM = tag.match(/\bres="(\d+)"/i);
+            var u = fix(srcM[1]);
+            var raw = labelM ? labelM[1] : (resM ? resM[1] : '');
+            add(raw ? (/p$/i.test(raw) ? raw : raw + 'p') : labelByUrl(u), u);
           });
-          var mainUrl = qualityDefault(qualityMap);
-          if (mainUrl) success(mainUrl, qualityMap);
-          else error('Ссылка на видео PornOne не найдена');
-        }, function () {
-          error('Ошибка загрузки страницы');
-        });
+          // 2) ВСЕ остальные ссылки на mp4 CDN в тексте (JSON/JS в скриптах, embed-страница, JSON-LD contentUrl): другие качества часто лежат только там
+          var all = html.match(/https?:(?:\\?\/){2}[^"'\s<>]+?\.mp4[^"'\s<>\\]*/gi) || [];
+          all.forEach(function (u) {
+            u = fix(u);
+            if (!/\/vid\d*\//i.test(u)) return;
+            add(labelByUrl(u), u);
+          });
+          // порядок: от большего качества к меньшему
+          var keys = Object.keys(map).sort(function (x, y) { return (parseInt(y, 10) || 0) - (parseInt(x, 10) || 0); });
+          var ordered = {};
+          keys.forEach(function (k) { ordered[k] = map[k]; });
+          try { __pisiLog('[pisi] PornOne качества: ' + (keys.join(', ') || 'нет') + '; mp4-ссылок в HTML: ' + all.length + ', <source>: ' + tags.length); } catch (e) { }
+          return ordered;
+        };
+
+        // лучший из найденных вариантов с низким качеством: отдаём его, только если ни один шаг не нашёл 720p+
+        var fallback = null;
+        var maxQ = function (m) {
+          var mx = 0;
+          for (var k in m) { var n = parseInt(k, 10) || 0; if (n > mx) mx = n; }
+          return mx;
+        };
+
+        var finish = function (html, how, onFail) {
+          var map = parse(html);
+          var mainUrl = qualityDefault(map);
+          var qs = Object.keys(map).join(', ') || 'нет';
+          try { __pisiLog('[pisi] PornOne шаг "' + how + '": качества ' + qs); } catch (e) { }
+          if (!mainUrl) { onFail('ссылка не найдена (' + how + ')'); return; }
+          probeMedia(mainUrl, function (ok) {
+            if (!ok) { onFail('CDN отклонил ссылку (' + how + ')'); return; }
+            // у embed-страницы бывает только 480p, а на странице видео есть 1080p/720p: не останавливаемся на низком качестве
+            if (maxQ(map) < 720) {
+              if (!fallback || maxQ(map) > maxQ(fallback.map)) fallback = { url: mainUrl, map: map };
+              onFail('только ' + qs + ' (' + how + ')');
+              return;
+            }
+            success(mainUrl, map, { headers: PO_HDR });
+          }, PO_REF);
+        };
+
+        // 1) embed-страница нативным запросом: у неё нет Link-preload, значит нет 103, и ссылка подписывается под IP телефона
+        var viaEmbed = function (onFail) {
+          var idm = String(element.video).match(/\/(\d+)\/?(?:[?#].*)?$/);
+          if (!idm) { onFail('нет id видео'); return; }
+          var embed = 'https://pornone.com/embed/' + idm[1] + '/';
+          var fired = false;
+          var bad = function (why) { if (fired) return; fired = true; onFail(why); };
+          try {
+            var req = new Lampa.Reguest();
+            req.native(embed, function (res) {
+              if (fired) return;
+              if (res && typeof res === 'object') { try { res = JSON.stringify(res); } catch (e) { } }
+              res = String(res || '');
+              if (!res) { bad('embed: пустой ответ'); return; }
+              fired = true;
+              finish(res, 'embed напрямую', onFail);
+            }, function (e) {
+              var t = ''; try { t = String((e && (e.status || e.statusText || e.message || e.error)) || '') + ' ' + JSON.stringify(e); } catch (x) { }
+              bad('embed: ' + t.slice(0, 60));
+            }, false, { dataType: 'text', timeout: 15000, headers: { 'Referer': PO_REF, 'Accept': 'text/html,*/*;q=0.8' } });
+          } catch (ex) { bad('embed: исключение'); }
+        };
+
+        // 2) страница видео через XMLHttpRequest WebView (если CORS пропускает)
+        var viaXhr = function (onFail) {
+          var done = false;
+          var bad = function (why) { if (done) return; done = true; onFail(why); };
+          try {
+            var x = new XMLHttpRequest();
+            x.open('GET', element.video, true);
+            x.timeout = 12000;
+            x.onload = function () {
+              if (done) return;
+              if (x.status >= 200 && x.status < 300 && x.responseText) { done = true; finish(x.responseText, 'XHR', onFail); }
+              else bad('XHR: ' + x.status);
+            };
+            x.onerror = x.ontimeout = function () { bad('XHR: CORS/сеть'); };
+            x.send();
+          } catch (e) { bad('XHR: исключение'); }
+        };
+
+        // 3) старый путь через fetchText (воркер): ссылка подписана под IP воркера
+        var viaWorker = function (onFail) {
+          fetchWorkerFirst(element.video, function (html) {
+            finish(html, 'воркер', onFail);
+          }, function () {
+            onFail('страница не загрузилась');
+          }, { 'Referer': PO_REF });
+        };
+
+        var steps = [viaEmbed, viaXhr, viaWorker];
+        var reasons = [];
+        var run = function (n) {
+          if (n >= steps.length) {
+            try { __pisiLog('[pisi] PornOne: ' + reasons.join(' | ')); } catch (e) { }
+            if (fallback) { success(fallback.url, fallback.map, { headers: PO_HDR }); return; }
+            error('PornOne: ' + reasons.join('; '));
+            return;
+          }
+          steps[n](function (why) { reasons.push(why); run(n + 1); });
+        };
+        run(0);
+      }
+    },
+
+    ebalovo: {
+      name: 'Ebalovo',
+      baseUrl: 'https://mod.ebalovo.click',
+      // у сайта вместо логотипа эмодзи 😈 в заголовке, фавикон по домену mod.ebalovo.click не находится
+      iconHtml: '<span style="width:1.65em;height:1.65em;display:flex;align-items:center;justify-content:center;font-size:1.4em;line-height:1;">\uD83D\uDE08</span>',
+      sorts: [
+        { title: 'Новое', value: '' },
+        { title: 'Лучшее', value: 'porno-online' }
+      ],
+      categories: [{ title: 'Все', slug: '' }],
+      // Разделы как на странице «Категории» сайта (/search-categories/): жанры, возраст, волосы, одежда, места и т.д.
+      // В меню это отдельные кнопки-разделы со стрелкой ›, внутри - подкатегории. Список зашит, отдельная загрузка не нужна
+      catGroups: [
+        { title: 'Порно - общие жанры', items: [
+          { title: 'Русское домашнее порно', slug: 'porno/a1-russian-amateur' },
+          { title: 'Видеоподкасты', slug: 'porno/videopodcasts' },
+          { title: 'Анал', slug: 'porno/anal-videos' },
+          { title: 'БДСМ', slug: 'porno/bdsm-porn' },
+          { title: 'Вебкамера', slug: 'porno/webcam' },
+          { title: 'Ганг банг', slug: 'porno/gangbang' },
+          { title: 'Групповуха', slug: 'porno/group-porno' },
+          { title: 'Домашнее порно', slug: 'porno/a1-amateur' },
+          { title: 'Жесть', slug: 'porno/fun' },
+          { title: 'ЖМЖ', slug: 'porno/a1-threesome' },
+          { title: 'Кастинг', slug: 'porno/castings' },
+          { title: 'Красивый секс', slug: 'porno/beautiful' },
+          { title: 'Куни', slug: 'porno/cunni' },
+          { title: 'Лесби', slug: 'porno/lesbi-porno' },
+          { title: 'Массаж', slug: 'porno/massage' },
+          { title: 'Мастурбация', slug: 'porno/b1-masturbation' },
+          { title: 'МЖМ', slug: 'porno/a1-2man-woman' },
+          { title: 'Минет', slug: 'porno/blowjob' },
+          { title: 'Русское порно', slug: 'porno/a1-russian' },
+          { title: 'Соло', slug: 'porno/b1-solo' },
+          { title: 'Хардкор', slug: 'porno/rough-sex' },
+          { title: 'Чешское порно', slug: 'porno/czech-porn' },
+          { title: 'Эротика', slug: 'porno/a1-erotic' },
+          { title: 'pov', slug: 'porno/pov' }
+        ] },
+        { title: 'Возраст', items: [
+          { title: 'Зрелые', slug: 'porno/milfs' },
+          { title: 'Зрелые с молодыми', slug: 'porno/old-and-young' },
+          { title: 'Молодые', slug: 'porno/teen' },
+          { title: 'Студенты', slug: 'porno/students' }
+        ] },
+        { title: 'Волосы', items: [
+          { title: 'Блондинки', slug: 'porno/blonde' },
+          { title: 'Брюнетки', slug: 'porno/a1-brunette' },
+          { title: 'Рыжие', slug: 'porno/a1-redhead' },
+          { title: 'Длинные волосы', slug: 'porno/long-hair' },
+          { title: 'Короткие волосы', slug: 'porno/short-hair' },
+          { title: 'Косички', slug: 'porno/braids' }
+        ] },
+        { title: 'Кто он', items: [
+          { title: 'Босс', slug: 'porno/boss' },
+          { title: 'Гинеколог', slug: 'porno/gyno' },
+          { title: 'Доктор', slug: 'porno/doctor' },
+          { title: 'Куколд', slug: 'porno/cuckold' },
+          { title: 'Тренер', slug: 'porno/couch-porn' },
+          { title: 'Учитель', slug: 'porno/teacher' }
+        ] },
+        { title: 'Кто она', items: [
+          { title: 'Индианка', slug: 'porno/indianka' },
+          { title: 'Азиатка', slug: 'porno/asian-porno' },
+          { title: 'Горничная', slug: 'porno/maid' },
+          { title: 'Госпожа', slug: 'porno/mistress' },
+          { title: 'Мачеха', slug: 'porno/a1-stepmom' },
+          { title: 'Медсестра', slug: 'porno/nurse' },
+          { title: 'Няня', slug: 'porno/babysitter' },
+          { title: 'Латина', slug: 'porno/latina-sex' },
+          { title: 'Невеста', slug: 'porno/bride' },
+          { title: 'Секретарша', slug: 'porno/secretary-porn' },
+          { title: 'Секс с бывшей', slug: 'porno/exgfs' },
+          { title: 'Секс-рабыня', slug: 'porno/slave' },
+          { title: 'Студентка', slug: 'porno/schoolgirls' },
+          { title: 'Стюардесса', slug: 'porno/styuardessa' },
+          { title: 'Учительница', slug: 'porno/teacher-milf' },
+          { title: 'Черлидерша', slug: 'porno/cheerleaders' }
+        ] },
+        { title: 'Места', items: [
+          { title: 'Бассейн', slug: 'porno/pool' },
+          { title: 'Ванна', slug: 'porno/bathroom' },
+          { title: 'Диван', slug: 'porno/a1-sofa' },
+          { title: 'Клуб', slug: 'porno/club' },
+          { title: 'Кухня', slug: 'porno/kitchen' },
+          { title: 'Машина, в такси', slug: 'porno/car-porn' },
+          { title: 'На пляже', slug: 'porno/beach' },
+          { title: 'На природе', slug: 'porno/outdoor-sex' },
+          { title: 'На столе', slug: 'porno/table' },
+          { title: 'Общага', slug: 'porno/dorm-porn' },
+          { title: 'Офис', slug: 'porno/office-sex' },
+          { title: 'Под водой', slug: 'porno/underwater' },
+          { title: 'Спальня', slug: 'porno/bedroom' },
+          { title: 'Спортзал', slug: 'porno/gym-porn' }
+        ] },
+        { title: 'Особенности тела', items: [
+          { title: 'Большие жопы', slug: 'porno/big-ass' },
+          { title: 'Большие сиськи', slug: 'porno/big-tits' },
+          { title: 'Большие члены', slug: 'porno/big-cock' },
+          { title: 'Большой чёрный член', slug: 'porno/bbc' },
+          { title: 'Бритые письки', slug: 'porno/shaved-pussy' },
+          { title: 'Волосатая пизда', slug: 'porno/hairy' },
+          { title: 'Гибкие', slug: 'porno/flexible' },
+          { title: 'Загорелые', slug: 'porno/tanned' },
+          { title: 'Интимные стрижки', slug: 'porno/intimate-haircut' },
+          { title: 'Красивая грудь', slug: 'porno/nice-tits-porn' },
+          { title: 'Красивые', slug: 'porno/a1-babe' },
+          { title: 'Маленькие сиськи', slug: 'porno/a1-small-boobs' },
+          { title: 'Красивые попки', slug: 'porno/ass' },
+          { title: 'Натуральные сиськи', slug: 'porno/a1-natural-tits' },
+          { title: 'Некрасивая грудь', slug: 'porno/ugly-tits' },
+          { title: 'Силиконовые сиськи', slug: 'porno/silicone-tits' },
+          { title: 'Толстые', slug: 'porno/big' },
+          { title: 'Худые', slug: 'porno/skinny-porn' }
+        ] },
+        { title: 'Стили, позы и прочее', items: [
+          { title: 'Ебля', slug: 'porno/eblya' },
+          { title: 'Трах', slug: 'porno/trah' },
+          { title: 'Двойное проникновение', slug: 'porno/double-penetration' },
+          { title: 'Дрочит парню', slug: 'porno/handjob' },
+          { title: 'Из жопы в рот', slug: 'porno/ass-to-mouth' },
+          { title: 'Крупным планом', slug: 'porno/closeup' },
+          { title: 'Лижет попу', slug: 'porno/ass-licking-porn' },
+          { title: 'Между сисек', slug: 'porno/tits-fuck' },
+          { title: 'Наездница', slug: 'porno/cowgirl' },
+          { title: 'Оргазмы', slug: 'porno/a1-orgasm' },
+          { title: 'Поза 69', slug: 'porno/69' },
+          { title: 'Раком', slug: 'porno/doggy-style' },
+          { title: 'Сквирт', slug: 'porno/squirting' },
+          { title: 'Стриптиз', slug: 'porno/strip' }
+        ] },
+        { title: 'Одежда', items: [
+          { title: 'CFNM', slug: 'porno/cfnm' },
+          { title: 'В майке', slug: 'porno/shirt' },
+          { title: 'В масле', slug: 'porno/oiled' },
+          { title: 'В очках', slug: 'porno/glasses' },
+          { title: 'Гольфы', slug: 'porno/knee-socks' },
+          { title: 'Красивое бельё', slug: 'porno/lingerie' },
+          { title: 'Латекс', slug: 'porno/latex' },
+          { title: 'На каблуках', slug: 'porno/heels' },
+          { title: 'Чулки', slug: 'porno/stockings' }
+        ] },
+        { title: 'Ситуация', items: [
+          { title: 'Измена', slug: 'porno/cheating' },
+          { title: 'Курит', slug: 'porno/kurit' },
+          { title: 'В презервативе', slug: 'porno/condom' },
+          { title: 'Евро', slug: 'porno/a1-europe' },
+          { title: 'Йога', slug: 'porno/yoga-porn' },
+          { title: 'Межрассовое', slug: 'porno/interracial' },
+          { title: 'На публике', slug: 'porno/a1-public' },
+          { title: 'Пикап', slug: 'porno/pickups' },
+          { title: 'Писает', slug: 'porno/pissing' },
+          { title: 'Реслинг', slug: 'porno/wrestling' },
+          { title: 'Свингеры', slug: 'porno/swingers' },
+          { title: 'Учит трахаться', slug: 'porno/teaching' },
+          { title: 'Член из дырки', slug: 'porno/gloryhole-porn' }
+        ] },
+        { title: 'Разнообразить секс', items: [
+          { title: 'Анальная пробка', slug: 'porno/butt-plug-porn' },
+          { title: 'Вибратор', slug: 'porno/vibrator' },
+          { title: 'Дилдо', slug: 'porno/dildo' },
+          { title: 'Кляп в рот', slug: 'porno/gag' },
+          { title: 'Наручники', slug: 'porno/handcuffs' },
+          { title: 'Плётка', slug: 'porno/whip' },
+          { title: 'Секс-игрушки', slug: 'porno/a1-sex-toys' },
+          { title: 'Секс-машина', slug: 'porno/a1-sex-machines' },
+          { title: 'Страпон', slug: 'porno/strapon' }
+        ] },
+        { title: 'Увлечения', items: [
+          { title: 'Экстра', slug: 'porno/ekstra' },
+          { title: 'Футанари', slug: 'porno/futanari' },
+          { title: 'Анальная дыра', slug: 'porno/gape' },
+          { title: 'Бондаж', slug: 'porno/bondage' },
+          { title: 'Женское доминирование', slug: 'porno/female-domination' },
+          { title: 'Подчинение', slug: 'porno/submission' },
+          { title: 'Фистинг', slug: 'porno/fisting' },
+          { title: 'Футфетиш', slug: 'porno/foot-fetish' }
+        ] },
+        { title: 'С неграми', items: [
+          { title: 'Негритянки', slug: 'porno/black-girl' },
+          { title: 'Негры с блондинками', slug: 'porno/blacks-on-blondes' },
+          { title: 'Негры', slug: 'porno/black' }
+        ] },
+        { title: 'Со спермой', items: [
+          { title: 'Буккаке', slug: 'porno/bukkake' },
+          { title: 'Глотает сперму', slug: 'porno/cum-swallow' },
+          { title: 'Сперма вытекает', slug: 'porno/creampie' },
+          { title: 'Сперма на груди', slug: 'porno/cum-on-tits' },
+          { title: 'Сперма на лице', slug: 'porno/facial' },
+          { title: 'Сперма на ногах', slug: 'porno/sperma-na-nogah' },
+          { title: 'Сперма на пизде', slug: 'porno/cum-on-pussy' },
+          { title: 'Сперма на попе', slug: 'porno/cum-on-ass' }
+        ] }
+      ],
+      buildUrl: function (params, alt) {
+        var base = 'https://mod.ebalovo.click';
+        var page = params.page || 1;
+        var tail = page > 1 ? page + '/' : '';
+        if (params.search) {
+          var q = String(params.search).replace(/^\s+|\s+$/g, '');
+          // основной вариант - как у формы сайта (/search/%QUERY%/), запасной - /search/?q=
+          if (alt) return base + '/search/?q=' + encodeURIComponent(q) + (page > 1 ? '&page=' + page : '');
+          return base + '/search/' + encodeURIComponent(q) + '/' + tail;
+        }
+        if (params.cat) return base + '/' + params.cat + '/' + tail;
+        if (params.sort) return base + '/' + params.sort + '/' + tail;
+        return base + '/' + tail;
+      },
+      parseList: function (html) {
+        var base = 'https://mod.ebalovo.click';
+        var abs = function (u) {
+          u = String(u || '');
+          if (!u) return '';
+          if (u.indexOf('//') === 0) return 'https:' + u;
+          if (u.indexOf('http') === 0) return u;
+          return base + (u.charAt(0) === '/' ? '' : '/') + u;
+        };
+        var doc = new DOMParser().parseFromString(html, 'text/html');
+        // на главной два списка («новое» и «смотрят сейчас») - берём только первый, где есть карточки
+        var boxes = doc.querySelectorAll('.list-videos');
+        var box = null;
+        for (var b = 0; b < boxes.length; b++) {
+          if (boxes[b].querySelector('a[data-id]')) { box = boxes[b]; break; }
+        }
+        if (!box) return [];
+        var items = box.querySelectorAll('a[data-id]');
+        var list = [];
+        var seen = {};
+        for (var i = 0; i < items.length; i++) {
+          var a = items[i];
+          var href = a.getAttribute('href') || '';
+          if (!href || seen[href]) continue;
+          seen[href] = true;
+          var img = a.querySelector('img.thumb') || a.querySelector('img');
+          var pic = img ? (img.getAttribute('src') || '') : '';
+          if (!pic || /load\.png/.test(pic)) pic = img ? (img.getAttribute('data-srcset') || img.getAttribute('data-src') || '') : '';
+          pic = abs(String(pic).split(/\s+/)[0]);
+          var titleEl = a.querySelector('.item-title');
+          var title = titleEl ? titleEl.textContent.replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '') : '';
+          if (!title && img) title = img.getAttribute('alt') || '';
+          title = title.replace(/\.$/, '');
+          // data-eb="29:41;21 543;75;1;4" - первое поле длительность
+          var eb = String(a.getAttribute('data-eb') || '').split(';')[0];
+          var dur = /^\d+(:\d+){1,2}$/.test(eb) ? eb : '';
+          if (!pic) continue;
+          list.push({
+            name: title || 'Видео',
+            picture: pic,
+            video: abs(href),
+            time: dur,
+            needParse: true,
+            source: 'ebalovo',
+            bookmark: {}
+          });
+        }
+        return list;
+      },
+      loadList: function (params, success, error) {
+        var self = this;
+        var go = function (alt) {
+          var retry = function () {
+            if (params.search && !alt) go(true);
+            else error();
+          };
+          fetchWorkerFirst(self.buildUrl(params, alt), function (html) {
+            try {
+              var list = self.parseList(html);
+              if (list.length) {
+                success({
+                  results: Utils.fixList(list),
+                  collection: true,
+                  total_pages: 100
+                });
+              } else {
+                retry();
+              }
+            } catch (e) {
+              retry();
+            }
+          }, retry);
+        };
+        go(false);
+      },
+      getVideoUrl: function (element, success, error) {
+        var base = 'https://mod.ebalovo.click';
+        var page = element.video;
+        var route = 'напрямую';
+        var cookie = '';
+        var ua = '';
+        try { if (navigator.userAgent) ua = navigator.userAgent; } catch (e) { }
+        // UA из реального HAR (мобильный Chrome): у WebView в UA есть «; wv» и «lampa_client», сайт может отдавать на такой UA 404
+        var CH_UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Mobile Safari/537.36';
+        var log = function (t) { try { __pisiLog('[pisi] Ebalovo: ' + t); } catch (e) { } };
+
+        // Set-Cookie из ответа страницы (нативный запрос сам cookie не хранит, а ссылка на видео может проверять сессию)
+        var cookiesFrom = function (h) {
+          var jar = {}, order = [];
+          var push = function (v) {
+            if (v === null || v === undefined) return;
+            if (Array.isArray(v)) { v.forEach(push); return; }
+            String(v).split(/,(?=\s*[^;,\s]+=)/).forEach(function (c) {
+              var kv = c.split(';')[0].replace(/^\s+|\s+$/g, '');
+              var i = kv.indexOf('=');
+              if (i > 0) { var n = kv.slice(0, i); if (!(n in jar)) order.push(n); jar[n] = kv.slice(i + 1); }
+            });
+          };
+          if (Array.isArray(h)) h.forEach(function (x) { if (x && /^set-cookie2?$/i.test(x.name || x.key || '')) push(x.value); });
+          else if (h && typeof h === 'object') Object.keys(h).forEach(function (k) { if (/^set-cookie2?$/i.test(k)) push(h[k]); });
+          return order.map(function (n) { return n + '=' + jar[n]; }).join('; ');
+        };
+
+        var parse = function (html) {
+          var grab = function (key) {
+            var m = String(html).match(new RegExp('\\b' + key + '\\s*:\\s*[\'"]([^\'"]*)[\'"]'));
+            return m ? m[1].replace(/&amp;/g, '&').replace(/\\\//g, '/') : '';
+          };
+          // плеер сайта дописывает &rnd=<rnd со страницы><3 цифры>, например rnd=1796382731 + 490
+          var pageRnd = grab('rnd');
+          var ms = new Date().getTime() % 1000;
+          var rnd = pageRnd ? pageRnd + ('00' + ms).slice(-3) : String(new Date().getTime());
+          var map = {};
+          var add = function (label, u) {
+            if (!u || u.indexOf('http') !== 0) return;
+            label = String(label || '').replace(/^\s+|\s+$/g, '');
+            if (/^\d+$/.test(label)) label += 'p';
+            if (!label) label = '480p';
+            var key = label;
+            var n = 2;
+            while (map[key]) key = label + ' (' + (n++) + ')';
+            map[key] = u + (u.indexOf('?') > -1 ? '&' : '?') + 'rnd=' + rnd;
+          };
+          // KVS: video_url (+_text) - основное качество, video_alt_url, video_alt_url2... - остальные
+          var postfix = grab('postfix').match(/(\d+p)/);
+          add(grab('video_url_text') || (postfix ? postfix[1] : ''), grab('video_url'));
+          var sfx = ['', '2', '3', '4', '5'];
+          for (var i = 0; i < sfx.length; i++) {
+            add(grab('video_alt_url' + sfx[i] + '_text'), grab('video_alt_url' + sfx[i]));
+          }
+          // от большего качества к меньшему: qualityDefault при отсутствии точного совпадения берёт ближайшее
+          var keys = Object.keys(map).sort(function (x, y) { return (parseInt(y, 10) || 0) - (parseInt(x, 10) || 0); });
+          var ordered = {};
+          keys.forEach(function (k) { ordered[k] = map[k]; });
+          return ordered;
+        };
+
+        // проба как у плеера: нативный запрос с телефона (Range), с заголовками-кандидатами, кратко возвращает код ответа
+        var probe = function (url, hdr, done) {
+          var fin = false;
+          var end = function (ok, code) { if (!fin) { fin = true; done(ok, code); } };
+          try {
+            var req = new Lampa.Reguest();
+            setTimeout(function () { end(true, 'таймаут'); }, 8000);
+            req.native(url, function () { end(true, 'ok'); }, function (e) {
+              var t = '';
+              try { t = String((e && (e.status || e.statusText || e.message || e.error)) || '') + ' ' + JSON.stringify(e); } catch (x) { }
+              var m = t.match(/\b(403|404|410|5\d\d)\b/);
+              end(!m, m ? m[1] : 'сбой');
+            }, false, { dataType: 'text', timeout: 8000, headers: hdr });
+          } catch (ex) { end(true, 'исключение'); }
+        };
+
+        var finish = function (html) {
+          var map = parse(html);
+          var keys = Object.keys(map);
+          log('качества: ' + (keys.join(', ') || 'нет') + '; страница: ' + route + '; cookie: ' + (cookie ? cookie.split('; ').map(function (c) { return c.split('=')[0]; }).join(',') : 'нет'));
+          var mainUrl = qualityDefault(map);
+          if (!mainUrl) { error('Ссылка на видео Ebalovo не найдена'); return; }
+          // порядок проб: выбранное качество, затем остальные от лучшего
+          var order = [];
+          keys.forEach(function (k) { if (map[k] === mainUrl) order.unshift(k); else order.push(k); });
+          // кандидаты: Chrome-UA как в браузере (Referer = страница видео, затем корень сайта), затем родной UA WebView.
+          // Cookie - если страница их выдала
+          var variants = [
+            { name: 'chrome/page', ua: CH_UA, ref: page },
+            { name: 'chrome/base', ua: CH_UA, ref: base + '/' },
+            { name: 'webview/page', ua: ua, ref: page }
+          ];
+          var attempts = [];
+          variants.forEach(function (v) { attempts.push({ q: order[0], v: v }); });
+          if (order[1]) attempts.push({ q: order[1], v: variants[0] });
+          var results = [];
+          var ai = 0;
+          var next = function () {
+            if (ai >= attempts.length) {
+              log('пробы: ' + results.join(' | '));
+              error('Ebalovo: сервер отклонил ссылку (' + results.join(', ') + '; страница: ' + route + ')');
+              return;
+            }
+            var at = attempts[ai++], q = at.q, v = at.v;
+            var hdr = { 'Range': 'bytes=0-1', 'Referer': v.ref, 'Accept': '*/*', 'Accept-Language': 'ru-RU,ru;q=0.7' };
+            if (v.ua) hdr['User-Agent'] = v.ua;
+            if (cookie) hdr['Cookie'] = cookie;
+            probe(map[q], hdr, function (ok, code) {
+              results.push(q + '/' + v.name + ':' + code);
+              if (ok) {
+                log('ссылка принята (' + q + ', ' + v.name + '); пробы: ' + results.join(' | '));
+                var play = { 'Referer': v.ref };
+                if (v.ua) play['User-Agent'] = v.ua;
+                if (cookie) play['Cookie'] = cookie;
+                // принятое качество ставим первым, чтобы плеер взял именно его
+                var ordered = {};
+                ordered[q] = map[q];
+                keys.forEach(function (k) { if (k !== q) ordered[k] = map[k]; });
+                success(map[q], ordered, { headers: play });
+                return;
+              }
+              next();
+            });
+          };
+          next();
+        };
+
+        // страница видео: напрямую с телефона (ссылка подписывается под его IP и UA), воркер - только запасной путь
+        var hdr0 = { 'Referer': base + '/', 'Accept': 'text/html,*/*;q=0.8', 'Accept-Language': 'ru-RU,ru;q=0.7', 'User-Agent': CH_UA };
+        var fired = false;
+        var viaFetch = function () {
+          route = 'fetchText/воркер';
+          fetchText(page, function (html) { finish(html); }, function () { error('Ошибка загрузки страницы'); });
+        };
+        try {
+          var req = new Lampa.Reguest();
+          req.native(page, function (res) {
+            if (fired) return;
+            var body = res;
+            if (typeof res === 'string' && /^\s*\{\s*"(?:headers|body|status)"/.test(res.slice(0, 40))) {
+              try { res = JSON.parse(res); } catch (e) { }
+            }
+            if (res && typeof res === 'object' && res.body !== undefined) {
+              body = res.body;
+              cookie = cookiesFrom(res.headers);
+            }
+            if (body && typeof body === 'object') { try { body = JSON.stringify(body); } catch (e) { } }
+            body = String(body || '');
+            fired = true;
+            if (body.indexOf('video_url') === -1) { cookie = ''; viaFetch(); return; }
+            finish(body);
+          }, function () {
+            if (fired) return;
+            fired = true;
+            viaFetch();
+          }, false, { dataType: 'text', timeout: 15000, returnHeaders: true, headers: hdr0 });
+        } catch (ex) {
+          if (!fired) { fired = true; viaFetch(); }
+        }
       }
     },
 
@@ -8579,6 +9169,7 @@
     porno666: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="7"/><path d="M7 7L5 3l4 2M17 7l2-4-4 2"/><polygon points="10.5 10.5 15 13 10.5 15.5" fill="currentColor" stroke="none"/></svg>',
     tnaflix: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 4v16M18 4v16M2 9h4M18 9h4M2 15h4M18 15h4"/><polygon points="10 9.5 15 12 10 14.5" fill="currentColor" stroke="none"/></svg>',
     pornone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10.5 8.5l2-1v9"/></svg>',
+    ebalovo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 8.5H9.5v7H15M9.5 12H14"/></svg>',
     strip2: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 3 21 12 12 21 3 12 12 3"/><polygon points="10.5 9.5 15.5 12 10.5 14.5" fill="currentColor" stroke="none"/></svg>',
     rule34video: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="4"/><path d="M7 12h4M9 10v4"/><circle cx="15.5" cy="11" r="1" fill="currentColor"/><circle cx="17.5" cy="13" r="1" fill="currentColor"/></svg>',
     rule34gen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z"/></svg>'
@@ -8612,6 +9203,7 @@
   function warmIcons() {
     var store = iconStore(), now = Date.now(), todo = [], seen = {}, i = 0, dirty = false;
     Object.keys(Sources).forEach(function (k) {
+      if (Sources[k] && Sources[k].iconHtml) return;
       var d = iconDomain(Sources[k]);
       if (!d || seen[d]) return;
       seen[d] = true;
@@ -8662,6 +9254,8 @@
       return SourceIcons[key];
     }
     var src = Sources[key];
+    // своя иконка источника (например эмодзи сайта), если фавикон сервиса Google для домена не подходит
+    if (src && src.iconHtml) return src.iconHtml;
     if (src && src.baseUrl) {
       var domain = src.baseUrl.replace(/^https?:\/\//, '').split('/')[0];
       return '<img src="' + (cachedIcon(domain) || iconUrl(domain)) + '" style="width:1.65em;height:1.65em;display:block;object-fit:contain;border-radius:0.25em;" alt="">';
