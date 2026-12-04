@@ -301,6 +301,18 @@
   // Свой прокси только для xHamster (см. proxy.js). Формат: 'https://адрес/?url='. Пусто - используется воркер выше
   var XH_PROXY = 'https://proxy.ethiodeploy.app/?url=';
 
+  // Превью Pornhub/Redtube: CDN (phncdn/rdtcdn) отдаёт 403 без Referer, а <img> его не шлёт.
+  // Гоним картинку через ethio-прокси, он подставляет Referer сайта. Параметр ref обязан стоять ПЕРЕД url= (url= забирает всё до конца строки)
+  function cdnImgProxy(url) {
+    url = String(url || '');
+    if (url.indexOf('//') === 0) url = 'https:' + url;
+    if (url.indexOf('https://') !== 0 || !XH_PROXY) return url;
+    var ref = /(^|\.)phncdn\.com\//.test(url.replace(/^https:\/\//, '')) ? 'https://rt.pornhub.com/' :
+      /(^|\.)rdtcdn\.com\//.test(url.replace(/^https:\/\//, '')) ? 'https://www.redtube.com/' : '';
+    if (!ref) return url;
+    return XH_PROXY.replace('?url=', '?ref=' + encodeURIComponent(ref) + '&url=') + encodeURIComponent(url);
+  }
+
   // Безопасный GET запрос через Lampa.Reguest.native с поддержкой опционального CORS-прокси
   function fetchText(url, success, error, customHeaders) {
     var targetUrl = url;
@@ -337,6 +349,21 @@
     // поэтому для него только прямые запросы
     var directOnly = /(^|\.)(redtube|pornhub|phncdn)\.com(\/|$)/i.test(String(url).replace(/^https?:\/\//i, ''));
     var canFallback = !proxyUsed && !directOnly && Lampa.Storage.get('pisi_proxy_fallback', true) !== false;
+
+    // На webOS/Tizen/в браузере прямой запрос к Pornhub/Redtube режется CORS, список не грузится вообще.
+    // Там страницу берём через ethio-прокси; на Android остаётся прямой запрос (ссылки на видео подписаны под IP телефона).
+    // Заголовки, которые WebView выставить не может (Cookie и т.п.), едут с префиксом x-proxy-
+    if (directOnly && !proxyUsed && XH_PROXY && !xhIsAndroid()) {
+      targetUrl = XH_PROXY + encodeURIComponent(url);
+      var pxHeaders = { 'X-Retry': '2' };
+      var srcH = customHeaders || {};
+      for (var hk in srcH) {
+        var lk = hk.toLowerCase();
+        pxHeaders[(lk === 'accept' || lk === 'accept-language') ? hk : 'x-proxy-' + lk] = srcH[hk];
+      }
+      headers = pxHeaders;
+      customHeaders = pxHeaders;
+    }
 
     // 4-й аргумент - data (false для GET), 5-й аргумент - params
     var doRequest = function (attempt, target, viaFallback) {
@@ -585,7 +612,7 @@
   // Результат пишется в консоль Lampa строками «Pisi imgdiag ...» (всего две проверки за сессию)
   var imgDiagCount = 0;
   function diagImage(url) {
-    if (imgDiagCount >= 2 || !/rdtcdn\.com/.test(url)) return;
+    if (imgDiagCount >= 4 || !/rdtcdn\.com|phncdn\.com/.test(url)) return;
     imgDiagCount++;
     var run = function (tag, headers) {
       try {
@@ -601,7 +628,8 @@
     };
     var acc = 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8';
     run('no-referer', { 'Accept': acc });
-    run('referer-redtube', { 'Accept': acc, 'Referer': 'https://www.redtube.com/' });
+    if (/phncdn\.com/.test(url)) run('referer-pornhub', { 'Accept': acc, 'Referer': 'https://rt.pornhub.com/' });
+    else run('referer-redtube', { 'Accept': acc, 'Referer': 'https://www.redtube.com/' });
   }
 
   function attachImageRetry(card, element) {
@@ -623,9 +651,16 @@
           var retryLoad = function () {
             var cur = img._pisiTarget || targetSrc;
             if (!cur || cur.indexOf('http') !== 0) return;
-            if (retries >= 3) { diagImage(cur); return; }
+            // через прокси не вышло дважды (например, ссылка привязана к IP) - пробуем исходный адрес напрямую
+            if (retries >= 2 && !img._pisiDirect && element && element.picture_direct && cur !== element.picture_direct) {
+              img._pisiDirect = true;
+              img._pisiTarget = cur = (element.picture_direct.indexOf('//') === 0 ? 'https:' : '') + element.picture_direct;
+              retries = 0;
+            }
+            var slowCdn = /phncdn\.com/.test(cur);
+            if (retries >= (slowCdn ? 6 : 3)) { diagImage(cur); return; }
             retries++;
-            var delay = 600 * retries + Math.floor(Math.random() * 500);
+            var delay = (slowCdn ? 1500 : 600) * retries + Math.floor(Math.random() * 500);
             var was = cur;
             setTimeout(function () {
               if (!img) return;
@@ -3382,7 +3417,8 @@
 
               list.push({
                 name: title,
-                picture: pic,
+                picture_direct: pic,
+                picture: cdnImgProxy(pic),
                 video: videoUrl,
                 time: duration,
                 needParse: true,
@@ -3619,8 +3655,9 @@
               seen[key] = true;
               list.push({
                 name: title,
-                picture: pic,
+                picture: cdnImgProxy(pic),
                 video: 'https://rt.pornhub.com/view_video.php?viewkey=' + key,
+                picture_direct: pic,
                 time: duration,
                 needParse: true,
                 source: 'pornhub',
