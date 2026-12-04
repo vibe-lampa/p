@@ -7978,109 +7978,183 @@
         { title: 'Любительское (Ж)', slug: 'videocat/my-personal-women/' },
         { title: 'Любительское (М)', slug: 'videocat/my-personal-man/' }
       ],
+      _searchBase: {},
+      // страницы: /videocat/<cat>/p2/, главная - /videocat/p2/, поиск - /videocat/tag/<слово>/p2/
       buildUrl: function (params) {
-        var page = params.page || 1;
+        var base = 'https://vps402.strip2.co/';
+        var page = parseInt(params.page, 10) || 1;
         if (params.search) {
-          return 'https://vps402.strip2.co/video/search/?q=' + encodeURIComponent(params.search) + (page > 1 ? '&P=' + page : '');
+          var q = String(params.search).replace(/^\s+|\s+$/g, '');
+          var sb = this._searchBase[q.toLowerCase()] || (base + 'videocat/tag/' + this.tagSlug(q) + '/');
+          return page > 1 ? sb + 'p' + page + '/' : sb;
         }
         if (params.cat) {
-          return 'https://vps402.strip2.co/' + params.cat + (page > 1 ? '?P=' + page : '');
+          var cat = String(params.cat).replace(/\?.*$/, '').replace(/^\/+/, '');
+          if (cat.charAt(cat.length - 1) !== '/') cat += '/';
+          return base + cat + (page > 1 ? 'p' + page + '/' : '');
         }
-        return 'https://vps402.strip2.co/' + (page > 1 ? '?P=' + page : '');
+        return page > 1 ? base + 'videocat/p' + page + '/' : base;
+      },
+      tagSlug: function (q) {
+        return String(q).toLowerCase().replace(/^\s+|\s+$/g, '').replace(/[^a-z0-9\u0400-\u04ff]+/g, '-').replace(/^-+|-+$/g, '');
+      },
+      absUrl: function (u) {
+        u = String(u || '').replace(/^\s+|\s+$/g, '');
+        if (!u || u.indexOf('data:') === 0) return '';
+        if (u.indexOf('//') === 0) return 'https:' + u;
+        if (u.indexOf('http') !== 0) return 'https://vps402.strip2.co' + (u.charAt(0) === '/' ? '' : '/') + u;
+        return u;
+      },
+      parseList: function (html) {
+        var self = this;
+        var doc = new DOMParser().parseFromString(html, 'text/html');
+        var items = doc.querySelectorAll('.tiled_item, .js-file_item');
+        var list = [], seen = {};
+        for (var i = 0; i < items.length; i++) {
+          var item = items[i];
+          var link = item.querySelector('a[href*="/video/"]');
+          var img = item.querySelector('img');
+          if (!link || !img) continue;
+          var href = link.getAttribute('href') || '';
+          if (!href || href.indexOf('/upload') !== -1 || href.indexOf('/download') !== -1) continue;
+          var videoUrl = self.absUrl(href);
+          var key = (videoUrl.match(/\/video\/(\d+)/) || [])[1] || videoUrl;
+          if (seen[key]) continue;
+          seen[key] = true;
+
+          // у плиток вне экрана в src стоит заглушка data:image, настоящая ссылка в data-s (lazy-load)
+          var pic = self.absUrl(img.getAttribute('data-s') || img.getAttribute('data-src') || img.getAttribute('data-original'));
+          if (!pic) pic = self.absUrl(img.getAttribute('src'));
+          if (!pic) {
+            var ss = (img.getAttribute('srcset') || '').split(',')[0].replace(/^\s+|\s+$/g, '').split(/\s+/)[0];
+            pic = self.absUrl(ss);
+          }
+
+          // alt в разделах - общий заголовок категории, настоящее название в подписи плитки
+          var tEl = item.querySelector('.tile_descr_2l a, .tile_descr_2l');
+          var title = (tEl ? tEl.textContent : '').replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '');
+          if (!title) title = (img.getAttribute('alt') || img.getAttribute('aria-label') || 'Видео').replace(/^\s+|\s+$/g, '');
+
+          var previewUrl = '';
+          var vt = img.getAttribute('data-vt');
+          if (vt) {
+            try {
+              var vtArr = JSON.parse(vt);
+              if (Array.isArray(vtArr) && vtArr.length) {
+                var pv = vtArr[vtArr.length - 1] || vtArr[0];
+                previewUrl = (pv && pv.src) || '';
+              }
+            } catch (e) { }
+          }
+          var dEl = item.querySelector('.fd');
+          var dur = dEl ? dEl.textContent.replace(/\s+/g, '') : '';
+
+          list.push({
+            name: title,
+            picture: pic,
+            preview: previewUrl,
+            video: videoUrl,
+            time: dur,
+            needParse: true,
+            source: 'strip2',
+            bookmark: {}
+          });
+        }
+        var pgn = doc.querySelector('.pgn');
+        var total = pgn ? parseInt(pgn.getAttribute('data-total'), 10) : 0;
+        var pgnUrl = pgn ? (pgn.getAttribute('data-url') || '') : '';
+        return { list: list, total: total || 0, base: pgnUrl };
+      },
+      loadCategories: function () {
+        var self = this;
+        if (self._catsLoaded) return;
+        self._catsLoaded = true;
+        fetchText('https://vps402.strip2.co/videocat/categories/', function (catHtml) {
+          try {
+            var catDoc = new DOMParser().parseFromString(catHtml, 'text/html');
+            var links = catDoc.querySelectorAll('a[href*="/videocat/"]');
+            var seen = {};
+            var dynCats = [{ title: 'Все', slug: '' }];
+            for (var k = 0; k < links.length; k++) {
+              var a = links[k];
+              var h = a.getAttribute('href') || '';
+              var slug = h.replace(/^https?:\/\/[^/]+\//, '').replace(/\?.*$/, '');
+              if (!slug || slug.indexOf('videocat/categories') !== -1 || slug.indexOf('videocat/tag/') !== -1 || seen[slug]) continue;
+              var nameEl = a.querySelector('[itemprop="name"], .t');
+              var title = (nameEl ? nameEl.textContent : a.textContent || '').replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '');
+              if (!title) continue;
+              seen[slug] = true;
+              dynCats.push({ title: title, slug: slug });
+            }
+            if (dynCats.length > 5) self.categories = dynCats;
+          } catch (e) { self._catsLoaded = false; }
+        }, function () { self._catsLoaded = false; });
       },
       loadList: function (params, success, error) {
         var self = this;
-        if (!self._catsLoaded) {
-          self._catsLoaded = true;
-          fetchText('https://vps402.strip2.co/videocat/categories/', function (catHtml) {
-            try {
-              var catDoc = new DOMParser().parseFromString(catHtml, 'text/html');
-              var links = catDoc.querySelectorAll('a[href*="/videocat/"]');
-              var seen = {};
-              var dynCats = [{ title: 'Все', slug: '' }];
-              for (var k = 0; k < links.length; k++) {
-                var a = links[k];
-                var h = a.getAttribute('href') || '';
-                var slug = h.replace(/^https?:\/\/[^/]+\//, '');
-                if (!slug || slug.indexOf('videocat/categories') !== -1 || seen[slug]) continue;
-                var nameEl = a.querySelector('[itemprop="name"], .t');
-                var title = (nameEl ? nameEl.textContent : a.textContent || '').trim();
-                if (!title) continue;
-                seen[slug] = true;
-                dynCats.push({ title: title, slug: slug });
-              }
-              if (dynCats.length > 5) self.categories = dynCats;
-            } catch (e) { }
-          });
-        }
-        fetchText(this.buildUrl(params), function (html) {
+        self.loadCategories();
+
+        var done = function (html, isSearch, q) {
           try {
-            var parser = new DOMParser();
-            var doc = parser.parseFromString(html, 'text/html');
-            var items = doc.querySelectorAll('.tiled_inner');
-            var list = [];
+            var r = self.parseList(html);
+            if (!r.list.length) return false;
+            if (isSearch && r.base) self._searchBase[q.toLowerCase()] = r.base;
+            success({
+              results: Utils.fixList(r.list),
+              collection: true,
+              total_pages: r.total || (params.search ? 1 : 100)
+            });
+            return true;
+          } catch (e) { return false; }
+        };
 
-            for (var i = 0; i < items.length; i++) {
-              var item = items[i];
-              var link = item.querySelector('a[href*="/video/"]');
-              var img = item.querySelector('img');
-              if (!link || !img) continue;
+        // поиск сайта: POST на главную с полем q, сервер редиректит на /videocat/tag/<слово>/
+        if (params.search && (parseInt(params.page, 10) || 1) === 1) {
+          var q = String(params.search).replace(/^\s+|\s+$/g, '');
+          var viaTag = function () {
+            fetchText(self.buildUrl(params), function (html) {
+              if (!done(html, true, q)) error();
+            }, error);
+          };
+          try {
+            var req = new Lampa.Reguest();
+            req.native('https://vps402.strip2.co/', function (html) {
+              if (typeof html !== 'string' || !done(html, true, q)) viaTag();
+            }, function () { viaTag(); },
+              'Lt=42&from=main_top&CK=1&q=' + encodeURIComponent(q) + '&cfms=' + encodeURIComponent('Найти'),
+              { dataType: 'text', timeout: 25000, headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'Referer': 'https://vps402.strip2.co/' } });
+          } catch (e) { viaTag(); }
+          return;
+        }
 
-              var href = link.getAttribute('href') || '';
-              if (!href || href.indexOf('/upload') !== -1 || href.indexOf('/download') !== -1) continue;
-
-              var videoUrl = href.indexOf('http') === 0 ? href : 'https://vps402.strip2.co' + href;
-              var pic = img.getAttribute('src') || img.getAttribute('data-src') || '';
-              var title = (img.getAttribute('alt') || img.getAttribute('aria-label') || 'Видео').trim();
-              var previewUrl = '';
-              var vt = img.getAttribute('data-vt');
-              if (vt) {
-                try {
-                  var vtArr = JSON.parse(vt);
-                  if (Array.isArray(vtArr) && vtArr.length && vtArr[0].src) {
-                    previewUrl = vtArr[0].src;
-                  }
-                } catch (e) { }
-              }
-
-              list.push({
-                name: title,
-                picture: pic,
-                preview: previewUrl,
-                video: videoUrl,
-                time: '',
-                needParse: true,
-                source: 'strip2',
-                bookmark: {}
-              });
-            }
-
-            if (list.length) {
-              success({
-                results: Utils.fixList(list),
-                collection: true,
-                total_pages: 100
-              });
-            } else {
-              error();
-            }
-          } catch (e) {
-            error();
-          }
+        fetchText(this.buildUrl(params), function (html) {
+          if (!done(html, !!params.search, String(params.search || '').replace(/^\s+|\s+$/g, ''))) error();
         }, error);
       },
       getVideoUrl: function (element, success, error) {
         fetchText(element.video, function (html) {
-          var mp4s = html.match(/https?:\/\/[^"'\s\\&]+\.mp4[^"'\s\\&]*/g) || [];
           var qualityMap = {};
-          mp4s.forEach(function (u) {
-            if (u.indexOf('teaser') !== -1) return;
-            if (u.indexOf('/x4/') !== -1) qualityMap['1080p'] = u;
-            else if (u.indexOf('/x3/') !== -1) qualityMap['720p'] = u;
-            else if (u.indexOf('/x2/') !== -1) qualityMap['480p'] = u;
-            else if (u.indexOf('/x0/') !== -1 || u.indexOf('file.mp4') !== -1) qualityMap['360p'] = u;
-            else if (!qualityMap['MP4']) qualityMap['MP4'] = u;
-          });
+          // плеер хранит все качества в data-sources: [{link, res}]
+          try {
+            var m = html.match(/data-sources=(?:'([^']+)'|"([^"]+)")/);
+            if (m) {
+              var raw = (m[1] || m[2]).replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\\\//g, '/');
+              var arr = JSON.parse(raw);
+              arr.sort(function (x, y) { return (x.res || 0) - (y.res || 0); });
+              for (var i = 0; i < arr.length; i++) {
+                if (arr[i] && arr[i].link) qualityMap[(arr[i].res || 'MP4') + (arr[i].res ? 'p' : '')] = arr[i].link;
+              }
+            }
+          } catch (e) { }
+          if (!Object.keys(qualityMap).length) {
+            var resByIdx = { 0: '240p', 1: '360p', 2: '480p', 3: '720p', 4: '1080p' };
+            var mp4s = html.replace(/\\\//g, '/').match(/https?:\/\/[^"'\s\\&<>]+\/x\d\/[^"'\s\\&<>]*file\.mp4/g) || [];
+            mp4s.forEach(function (u) {
+              if (u.indexOf('teaser') !== -1 || u.indexOf('/video/download/') !== -1) return;
+              var xi = (u.match(/\/x(\d)\//) || [])[1];
+              qualityMap[resByIdx[xi] || 'MP4'] = u;
+            });
+          }
           var mainUrl = qualityDefault(qualityMap);
           if (mainUrl) success(mainUrl, qualityMap);
           else error('Ссылка на видео Strip2 не найдена');
@@ -8969,6 +9043,168 @@
           error('Ошибка загрузки страницы');
         });
       }
+    },
+
+    // SxyPrn: список (30 карточек на страницу, смещение в URL), поиск через /<запрос>.html, видео из data-vnfo
+    sxyprn: {
+      name: 'SxyPrn',
+      baseUrl: 'https://sxyprn.com',
+      sorts: [
+        { title: 'Оргазмик', value: 'orgasm' },
+        { title: 'Просматриваемые', value: 'views' },
+        { title: 'Просматриваемые за день', value: 'views_day' },
+        { title: 'Просматриваемые за месяц', value: 'views_month' },
+        { title: 'Просматриваемые за год', value: 'views_year' },
+        { title: 'Новое', value: 'latest' }
+      ],
+      categories: [
+        { title: 'Все', slug: '' },
+        { title: 'Анал', slug: 'Anal' },
+        { title: 'Большие сиськи', slug: 'BigTits' },
+        { title: 'Лесбиянки', slug: 'Lesbian' },
+        { title: 'Милфы', slug: 'MILF' },
+        { title: 'От первого лица', slug: 'POV' },
+        { title: 'Молодые', slug: 'Teens' },
+        { title: 'Чёрные', slug: 'Black' },
+        { title: 'Кастинг', slug: 'Casting' },
+        { title: 'Немецкое', slug: 'German' },
+        { title: 'Арт-порно', slug: 'ArtPorn' },
+        { title: 'Тройничок', slug: 'ThreeSome' },
+        { title: 'Двойное проникновение', slug: 'Double' },
+        { title: 'Гэнгбэнг', slug: 'GangBang' },
+        { title: 'Публично', slug: 'Public' },
+        { title: 'Латинки', slug: 'Latina' },
+        { title: 'Азиатки', slug: 'Asian' },
+        { title: 'Массаж', slug: 'Massage' },
+        { title: 'Минет', slug: 'BlowJob' },
+        { title: 'Оргия', slug: 'Orgy' },
+        { title: 'Соло', slug: 'Solo' },
+        { title: 'Куколд', slug: 'Cuckold' },
+        { title: 'Групповое', slug: 'Group' },
+        { title: 'Свингеры вчетвером', slug: 'FourSome' },
+        { title: 'Чулки', slug: 'Stocking' },
+        { title: 'Фут-фетиш', slug: 'FootFetish' },
+        { title: 'Футджоб', slug: 'FootJob' },
+        { title: 'В масле', slug: 'Oiled' },
+        { title: 'Зрелые', slug: 'Mature' },
+        { title: 'Рыжие', slug: 'RedHead' },
+        { title: 'Фистинг', slug: 'Fisting' },
+        { title: 'Сквирт', slug: 'Squirt' },
+        { title: 'Любительское', slug: 'Amateur' },
+        { title: 'Межрасовое', slug: 'Interracial' },
+        { title: 'На лицо', slug: 'Facial' },
+        { title: 'Ролевые игры', slug: 'RolePlay' },
+        { title: 'Кремпай', slug: 'Creampie' },
+        { title: 'Индийское', slug: 'Indian' },
+        { title: 'Пис', slug: 'Piss' },
+        { title: 'Татуировки', slug: 'Tatto' },
+        { title: 'Чулки (Stockings)', slug: 'Stockings' },
+        { title: 'Глубокая глотка', slug: 'DeepThroat' },
+        { title: 'ATM', slug: 'ATM' },
+        { title: 'Большие попки', slug: 'BigAss' },
+        { title: 'DAP', slug: 'DAP' },
+        { title: 'Хардкор', slug: 'Hardcore' },
+        { title: 'Бельё', slug: 'Lingerie' },
+        { title: 'Старый и молодая', slug: 'OldYoung' },
+        { title: 'Блондинки', slug: 'Blonde' }
+      ],
+      buildUrl: function (params) {
+        var base = 'https://sxyprn.com';
+        var off = ((parseInt(params.page, 10) || 1) - 1) * 30;
+        var sort = params.sort || 'orgasm';
+        var sm = sort === 'orgasm' ? 'orgasmic' : (sort === 'latest' ? 'latest' : 'views');
+        var tag = params.search ? String(params.search).replace(/^\s+|\s+$/g, '').replace(/\s+/g, '-') : params.cat;
+        // у тегов смещение идёт параметром page (шаг 30), как в ссылке сайта /Tag.html?page=0&sm=latest
+        if (tag) return base + '/' + encodeURIComponent(tag) + '.html?' + (off ? 'page=' + off + '&' : '') + 'sm=' + sm;
+        if (sort === 'orgasm') return base + '/orgasm/' + off;
+        if (sort === 'latest') return base + '/blog/all/' + off + '.html';
+        var p = sort === 'views_day' ? 'day' : (sort === 'views_month' ? 'month' : (sort === 'views_year' ? 'year' : ''));
+        return base + '/popular/top-viewed.html' + (off ? '/' + off : '') + (p ? '?p=' + p : '');
+      },
+      parseCards: function (html) {
+        var base = 'https://sxyprn.com';
+        var doc = new DOMParser().parseFromString(html, 'text/html');
+        var links = doc.querySelectorAll('a[href*="/post/"]');
+        var list = [], seen = {};
+        for (var i = 0; i < links.length; i++) {
+          var a = links[i];
+          var m = /\/post\/([0-9a-f]+)\.html/i.exec(a.getAttribute('href') || '');
+          if (!m || seen[m[1]]) continue;
+          var img = a.querySelector('img');
+          if (!img) continue;
+          seen[m[1]] = true;
+          var pic = img.getAttribute('data-src') || img.getAttribute('src') || '';
+          var title = '';
+          var tEl = a.querySelector('.post_el_small_mob_title');
+          if (tEl) {
+            // внутри <b class="post_b_text_el"> лежат метка NEW и рекламные ссылки на сторонние плееры
+            var c = tEl.cloneNode(true);
+            var bs = c.querySelectorAll('b');
+            for (var j = 0; j < bs.length; j++) bs[j].parentNode.removeChild(bs[j]);
+            title = c.textContent || '';
+          } else {
+            title = a.getAttribute('title') || '';
+          }
+          title = title.replace(/https?:\/\/\S+/gi, ' ')
+            .replace(/(\s*#[^\s#]+)+\s*$/, '')
+            .replace(/#/g, '')
+            .replace(/\s+/g, ' ')
+            .replace(/^[\s\-|:]+|[\s\-|:]+$/g, '')
+            .slice(0, 200);
+          list.push({
+            name: title || 'Видео',
+            picture: absUrl(pic, base),
+            video: base + '/post/' + m[1] + '.html',
+            time: '',
+            needParse: true,
+            source: 'sxyprn',
+            bookmark: {}
+          });
+        }
+        return list;
+      },
+      loadList: function (params, success, error) {
+        fetchText(this.buildUrl(params), function (html) {
+          try {
+            wrapList(Sources.sxyprn.parseCards(html), params, success, error);
+          } catch (e) {
+            error();
+          }
+        }, error);
+      },
+      // Ссылка на видео в странице лежит в data-vnfo, а плеер сайта (main2.js, getvsrc) перед использованием её пересчитывает:
+      // /cdn/ -> /cdn8/<base64(сумма6-хост-сумма7)>/, а сегмент [5] (время) уменьшается на сумму цифр сегментов [6] и [7].
+      // Дальше сайт отвечает 302 на CDN trafficdeposit.com, плеер идёт по редиректу сам
+      getVideoUrl: function (element, success, error) {
+        var base = 'https://sxyprn.com';
+        var digits = function (s) {
+          var d = String(s).replace(/[^0-9]/g, ''), n = 0;
+          for (var i = 0; i < d.length; i++) n += parseInt(d.charAt(i), 10);
+          return n;
+        };
+        var idm = /\/post\/([0-9a-f]+)\.html/i.exec(element.video || '');
+        fetchText(element.video, function (html) {
+          var m = /data-vnfo='([^']*)'/.exec(html) || /data-vnfo="([^"]*)"/.exec(html);
+          var info = null;
+          if (m) {
+            try { info = JSON.parse(m[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&')); } catch (e) { }
+          }
+          var src = '';
+          if (info) {
+            src = (idm && info[idm[1]]) || info[Object.keys(info)[0]] || '';
+          }
+          if (!src) { error('Видео размещено на стороннем плеере, на самом сайте файла нет'); return; }
+          var t = String(src).split('/');
+          if (t.length < 8) { error('Ссылка на видео SxyPrn в неожиданном формате'); return; }
+          var s6 = digits(t[6]), s7 = digits(t[7]);
+          var tok = btoa(s6 + '-sxyprn.com-' + s7).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '.');
+          t[1] += '8/' + tok;
+          t[5] = String((parseInt(t[5], 10) || 0) - (s6 + s7));
+          success(base + t.join('/'), {}, { headers: { 'Referer': element.video } });
+        }, function () {
+          error('Ошибка загрузки страницы');
+        });
+      }
     }
   };
 
@@ -9581,20 +9817,22 @@
         };
       });
 
-      list.push({
+      var favs = [{
         title: 'Закладки',
         sourceKey: 'bookmarks',
         playlist_url: 'bookmarks',
         icon: getSourceIcon('bookmarks'),
         template: 'selectbox_icon'
-      });
-      list.push({
+      }, {
         title: 'История',
         sourceKey: 'history',
         playlist_url: 'history',
         icon: getSourceIcon('history'),
         template: 'selectbox_icon'
-      });
+      }];
+      // настройка «Закладки и история в начале списка»: по умолчанию они в конце
+      if (Lampa.Storage.get('pisi_favs_first', false) === true) list = favs.concat(list);
+      else list = list.concat(favs);
 
       success(list);
     };
@@ -10314,6 +10552,19 @@
         field: {
           name: 'Карточек в ряд',
           description: 'Размер карточек в списках: ширина экрана делится поровну, без промежутков'
+        }
+      });
+
+      Lampa.SettingsApi.addParam({
+        component: 'pisi',
+        param: {
+          name: 'pisi_favs_first',
+          type: 'trigger',
+          "default": false
+        },
+        field: {
+          name: 'Закладки и история в начале списка',
+          description: 'Вкл: «Закладки» и «История» стоят в списке источников первыми. Выкл: в конце. Применяется при следующем открытии списка'
         }
       });
 
