@@ -333,9 +333,9 @@
       return /Invalid response from server:?\s*103|\b103\b/.test(t);
     };
     var proxyUsed = Lampa.Storage.get('pisi_cors_proxy', false) === true;
-    // Redtube подписывает превью и ссылки под IP запросившего: через воркер они приходят «чужими» и телефон их не открывает,
+    // Redtube и Pornhub (с CDN phncdn) подписывают превью и ссылки под IP запросившего: через воркер они приходят «чужими» и телефон их не открывает,
     // поэтому для него только прямые запросы
-    var directOnly = /(^|\.)redtube\.com(\/|$)/i.test(String(url).replace(/^https?:\/\//i, ''));
+    var directOnly = /(^|\.)(redtube|pornhub|phncdn)\.com(\/|$)/i.test(String(url).replace(/^https?:\/\//i, ''));
     var canFallback = !proxyUsed && !directOnly && Lampa.Storage.get('pisi_proxy_fallback', true) !== false;
 
     // 4-й аргумент - data (false для GET), 5-й аргумент - params
@@ -3465,6 +3465,258 @@
         }, function () {
           error('Ошибка загрузки страницы');
         });
+      }
+    },
+
+    pornhub: {
+      name: 'Pornhub',
+      baseUrl: 'https://rt.pornhub.com',
+      sorts: [
+        { title: 'Горячее', value: 'ht' },
+        { title: 'Просматриваемые', value: 'mv' },
+        { title: 'Лучший рейтинг', value: 'tr' },
+        { title: 'Новое', value: 'cm' },
+        { title: 'Длинные', value: 'lg' }
+      ],
+      categories: [
+        { title: 'Все', slug: '' },
+        { title: '360°', slug: '612' },
+        { title: '60FPS', slug: '105' },
+        { title: 'Closed Captions', slug: '732' },
+        { title: 'FFM', slug: '761' },
+        { title: 'Scissoring', slug: '532' },
+        { title: 'Trans With Girl', slug: '572' },
+        { title: 'Uncensored', slug: '712' },
+        { title: 'Азиатки', slug: '1' },
+        { title: 'Анальный секс', slug: '35' },
+        { title: 'Арабское', slug: '98' },
+        { title: 'БДСМ', slug: '10' },
+        { title: 'Бисексуалы', slug: '76' },
+        { title: 'Блондинки', slug: '9' },
+        { title: 'Большая грудь', slug: '8' },
+        { title: 'Большие члены', slug: '7' },
+        { title: 'Бразильское', slug: '102' },
+        { title: 'Британское', slug: '96' },
+        { title: 'Брызги', slug: '69' },
+        { title: 'Брюнетки', slug: '11' },
+        { title: 'Буккаке', slug: '14' },
+        { title: 'В школе', slug: '88' },
+        { title: 'Веб-камера', slug: '61' },
+        { title: 'Вечеринки', slug: '53' },
+        { title: 'Гонзо', slug: '41' },
+        { title: 'Грубый секс', slug: '67' },
+        { title: 'Групповуха', slug: '80' },
+        { title: 'Двойное проникновение', slug: '72' },
+        { title: 'Девушки (соло)', slug: '492' },
+        { title: 'Дрочит', slug: '20' },
+        { title: 'Европейцы', slug: '55' },
+        { title: 'Женский оргазм', slug: '502' },
+        { title: 'Жесткий секс', slug: '21' },
+        { title: 'За кадром', slug: '141' },
+        { title: 'Звезды', slug: '12' },
+        { title: 'Золотой дождь', slug: '211' },
+        { title: 'Зрелые', slug: '28' },
+        { title: 'Игрушки', slug: '23' },
+        { title: 'Игры', slug: '881' },
+        { title: 'Индийское', slug: '101' },
+        { title: 'Итальянское', slug: '97' },
+        { title: 'Кастинги', slug: '90' },
+        { title: 'Кончают', slug: '16' },
+        { title: 'Корейское', slug: '103' },
+        { title: 'Косплей', slug: '241' },
+        { title: 'Кремпай', slug: '15' },
+        { title: 'Кунилингус', slug: '131' },
+        { title: 'Курящие', slug: '91' },
+        { title: 'Латинки', slug: '26' },
+        { title: 'Лесбиянки', slug: '27' },
+        { title: 'Любительское', slug: '3' },
+        { title: 'Маленькая грудь', slug: '59' },
+        { title: 'Мамочки', slug: '29' },
+        { title: 'Массаж', slug: '78' },
+        { title: 'Мастурбация', slug: '22' },
+        { title: 'Межрассовый Секс', slug: '25' },
+        { title: 'Минет', slug: '13' },
+        { title: 'Музыка', slug: '121' },
+        { title: 'Мулаты', slug: '17' },
+        { title: 'Мультики', slug: '86' },
+        { title: 'Мускулистые Мужчины', slug: '512' },
+        { title: 'На публике', slug: '24' },
+        { title: 'Немецкое', slug: '95' },
+        { title: 'Ноги', slug: '93' },
+        { title: 'Няни', slug: '89' },
+        { title: 'Парни (соло)', slug: '92' },
+        { title: 'Пародия', slug: '201' },
+        { title: 'Пенсионеры / подростки', slug: '181' },
+        { title: 'Подкаст', slug: '891' },
+        { title: 'Попки', slug: '4' },
+        { title: 'Приколы', slug: '32' },
+        { title: 'Проверенное Любительское', slug: '138' },
+        { title: 'Проверенные Модели', slug: '139' },
+        { title: 'Проверенные Пары', slug: '482' },
+        { title: 'Разное', slug: '57' },
+        { title: 'Реальный секс', slug: '31' },
+        { title: 'Ретро', slug: '43' },
+        { title: 'Рогоносцы', slug: '242' },
+        { title: 'Ролевые Игры', slug: '81' },
+        { title: 'Романтическое', slug: '522' },
+        { title: 'Русское', slug: '99' },
+        { title: 'Рыжие', slug: '42' },
+        { title: 'Секс втроем', slug: '65' },
+        { title: 'Секс-оргия', slug: '2' },
+        { title: 'Семейные фантазии', slug: '444' },
+        { title: 'Страпон', slug: '542' },
+        { title: 'Стриптиз', slug: '33' },
+        { title: 'Татуированные Женщины', slug: '562' },
+        { title: 'Толстушки', slug: '6' },
+        { title: 'Удовлетворение пальцами', slug: '592' },
+        { title: 'Фетиш', slug: '18' },
+        { title: 'Фистинг', slug: '19' },
+        { title: 'Французское', slug: '94' },
+        { title: 'Чешское', slug: '100' },
+        { title: 'Эксклюзивное', slug: '115' },
+        { title: 'Японцы', slug: '111' }
+      ],
+      buildUrl: function (params) {
+        var page = params.page || 1;
+        var base = 'https://rt.pornhub.com';
+        if (params.search) {
+          return base + '/video/search?search=' + encodeURIComponent(params.search) + '&page=' + page;
+        }
+        var q = [];
+        if (params.cat) q.push('c=' + params.cat);
+        if (params.sort) q.push('o=' + params.sort);
+        q.push('page=' + page);
+        return base + '/video?' + q.join('&');
+      },
+      loadList: function (params, success, error) {
+        var url = this.buildUrl(params);
+        var page = params.page || 1;
+        // ссылки и превью Pornhub подписаны под IP запросившего, поэтому запросы только прямые (см. directOnly в fetchText)
+        fetchText(url, function (html) {
+          try {
+            var parser = new DOMParser();
+            var doc = parser.parseFromString(html, 'text/html');
+            // основной список: результаты поиска или список категории; иначе все карточки на странице
+            var items = doc.querySelectorAll('#videoListSearchResults li[data-video-vkey], ul.browseVideo-tabSplit li[data-video-vkey]');
+            if (!items.length) items = doc.querySelectorAll('ul.videoList li[data-video-vkey]');
+            if (!items.length) items = doc.querySelectorAll('li[data-video-vkey]');
+            var list = [], seen = {};
+
+            for (var i = 0; i < items.length; i++) {
+              var item = items[i];
+              var key = item.getAttribute('data-video-vkey') || '';
+              if (!key || seen[key]) continue;
+              var img = item.querySelector('img.videoThumb, img');
+              var titleEl = item.querySelector('.title a');
+              var durEl = item.querySelector('.duration');
+              if (!img) continue;
+
+              var pic = img.getAttribute('src') || img.getAttribute('data-path') || img.getAttribute('data-mediumthumb') || '';
+              if (!pic || pic.indexOf('data:') === 0) pic = img.getAttribute('data-path') || img.getAttribute('data-mediumthumb') || '';
+              var title = ((titleEl && (titleEl.getAttribute('title') || titleEl.textContent)) || img.getAttribute('alt') || '').replace(/\s+/g, ' ').trim() || 'Видео';
+              var duration = durEl ? durEl.textContent.replace(/\s+/g, '').trim() : '';
+
+              seen[key] = true;
+              list.push({
+                name: title,
+                picture: pic,
+                video: 'https://rt.pornhub.com/view_video.php?viewkey=' + key,
+                time: duration,
+                needParse: true,
+                source: 'pornhub',
+                bookmark: {}
+              });
+            }
+
+            if (!list.length) { error(); return; }
+
+            // число страниц: самое большое число в пагинации; если есть «следующая» - не меньше page+1
+            var maxPage = page;
+            var nums = doc.querySelectorAll('.pagination3 li.page_number a, .pagination3 li.page_current span');
+            for (var n = 0; n < nums.length; n++) {
+              var v = parseInt((nums[n].textContent || '').trim(), 10);
+              if (v > maxPage) maxPage = v;
+            }
+            var nextA = doc.querySelector('.pagination3 .page_next a[href]');
+            var hasNext = !!(nextA && (nextA.getAttribute('href') || ''));
+            var total = hasNext ? Math.max(maxPage, page + 1) : Math.max(maxPage, page);
+
+            success({
+              results: Utils.fixList(list),
+              collection: true,
+              total_pages: total
+            });
+          } catch (e) {
+            error();
+          }
+        }, error, { 'Accept-Language': 'ru-RU,ru;q=0.9', 'Cookie': 'accessAgeDisclaimerPH=1' });
+      },
+      getVideoUrl: function (element, success, error) {
+        var PH_REF = 'https://rt.pornhub.com/';
+        fetchText(element.video, function (html) {
+          var defs = extractJsonArray(html, '"mediaDefinitions"');
+          if (!defs || !defs.length) {
+            error('Потоки Pornhub не найдены (видео недоступно или удалено)');
+            return;
+          }
+          var toQ = function (raw) {
+            var s = String(raw === undefined || raw === null ? '' : raw).replace(/p$/i, '');
+            return /^\d+$/.test(s) ? s + 'p' : '';
+          };
+
+          // HLS: на каждое качество отдельный master.m3u8 прямо в definitions
+          var hlsMap = {}, hlsCount = 0, remoteDef = null;
+          defs.forEach(function (d) {
+            if (!d || !d.videoUrl) return;
+            if (d.format === 'hls') {
+              var q = toQ(d.quality || d.height);
+              if (q) { hlsMap[q] = d.videoUrl; hlsCount++; }
+            } else if (d.format === 'mp4' && d.remote) {
+              remoteDef = d;
+            }
+          });
+
+          // MP4: videoUrl - ссылка на API, которое отдаёт массив {quality, videoUrl}
+          var loadMp4 = function (cb) {
+            if (!remoteDef) { cb({}); return; }
+            fetchJson(remoteDef.videoUrl, function (items) {
+              var map = {};
+              if (Array.isArray(items)) {
+                items.forEach(function (it) {
+                  if (!it || !it.videoUrl) return;
+                  var q = toQ(it.quality || it.height);
+                  if (q) map[q] = it.videoUrl;
+                });
+              }
+              cb(map);
+            }, function () { cb({}); }, { 'Referer': element.video, 'Accept': '*/*' });
+          };
+
+          var variants = [];
+          var mp4First = preferMp4();
+          var addHls = function (cb) { cb(hlsCount ? hlsMap : {}); };
+          var order = mp4First ? [loadMp4, addHls] : [addHls, loadMp4];
+          var tried = 0;
+
+          var next = function () {
+            if (tried >= order.length) {
+              error('Pornhub: CDN отклоняет ссылки для этого видео');
+              return;
+            }
+            order[tried++](function (map) {
+              var main = qualityDefault(map);
+              if (!main) { next(); return; }
+              var check = /\.m3u8/i.test(main) ? probeHls : probeMedia;
+              check(main, function (ok) {
+                if (ok) success(main, map, { headers: { 'Referer': PH_REF, 'Origin': 'https://rt.pornhub.com' } });
+                else next();
+              }, PH_REF);
+            });
+          };
+          next();
+        }, function () {
+          error('Ошибка загрузки страницы');
+        }, { 'Accept-Language': 'ru-RU,ru;q=0.9', 'Cookie': 'accessAgeDisclaimerPH=1' });
       }
     },
 
@@ -8278,6 +8530,7 @@
     xvideos_gay: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9.5" cy="14.5" r="4.5"/><path d="M12.7 11.3L18 6M14 6h4v4"/><path d="M6 7l3 3M9 7l-3 3"/></svg>',
     redtube: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="4"/><polygon points="10 9 16 12 10 15" fill="currentColor" stroke="none"/></svg>',
     youporn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20s-7-4.5-7-9.5A4.2 4.2 0 0 1 12 7.5a4.2 4.2 0 0 1 7 3c0 5-7 9.5-7 9.5z"/><polygon points="10.5 10 14.5 12 10.5 14" fill="currentColor" stroke="none"/></svg>',
+    pornhub: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9l5 3-5 3z"/></svg>',
     xgroovy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 9l4 6M12 9l-4 6"/><path d="M15 9.5h2.5v5H15"/></svg>',
     porntrex: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l2-9 6 4 6-4 2 9H4z"/><circle cx="12" cy="5" r="1.3" fill="currentColor"/></svg>',
     chaturbate: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M7.5 16.5a6.5 6.5 0 0 1 0-9M16.5 7.5a6.5 6.5 0 0 1 0 9M4.5 19.5a10.5 10.5 0 0 1 0-15M19.5 4.5a10.5 10.5 0 0 1 0 15"/></svg>',
