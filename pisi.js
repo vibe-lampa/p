@@ -727,6 +727,7 @@
       m.poster = m.picture;
       m.img = m.picture;
       m.name = m.name || 'Без названия';
+      if (m.source === 'chaturbate' && m.video) m.name = m.video;
     });
   }
 
@@ -755,7 +756,14 @@
               retries = 0;
             }
             var slowCdn = /phncdn\.com/.test(cur);
-            if (retries >= (slowCdn ? 6 : 3)) { return; }
+            if (retries >= (slowCdn ? 6 : 3)) {
+              var rsrc = element && Sources[element.source];
+              if (rsrc && rsrc.refreshPicture && !img._pisiRefreshed) {
+                img._pisiRefreshed = true;
+                try { rsrc.refreshPicture(element, function (list) { if (list) swapRoomPicture(el, list, element); }); } catch (e) { }
+              }
+              return;
+            }
             retries++;
             var delay = (slowCdn ? 1500 : 600) * retries + Math.floor(Math.random() * 500);
             var was = cur;
@@ -3913,7 +3921,7 @@
       },
       mapRoom: function (r) {
         return {
-          name: r.username + (r.display_age ? ' (' + r.display_age + ')' : '') + (r.subject ? ' — ' + r.subject : ''),
+          name: r.username,
           picture: r.img || '',
           video: r.username,
           time: r.num_users ? r.num_users + ' зрит.' : 'LIVE',
@@ -4167,15 +4175,35 @@
           error('Ошибка получения стрима Cam4');
         });
       },
-      roomStatus: function (element, cb) {
+      roomStatus: function (element, cb, opts) {
         var user = element.username || String(element.name || '').replace(/\s*[(—].*$/, '');
         if (!user) { cb(null); return; }
-        statusJson('https://www.cam4.com/rest/v1.0/profile/' + encodeURIComponent(user) + '/streamInfo', function (d) {
-          cb({
-            online: !!(d && (d.edgeURL || d.cdnURL)),
-            picture: 'https://snapshots.xcdnpro.com/thumbnails/' + encodeURIComponent(user) + '?t=' + Math.floor(Date.now() / 60000)
+        var noPic = !!(opts && opts.noPic);
+        var hosts = ['https://www.cam4.com', 'https://ru4.cam4.com'];
+        var pictures = function (d, online) {
+          var list = [];
+          if (online) list.push('https://snapshots.xcdnpro.com/thumbnails/' + encodeURIComponent(user) + '?t=' + Math.floor(Date.now() / 60000));
+          if (d && d.avatarUrl) list.push(d.avatarUrl);
+          if (d && d.avatarSmallSizeUrl) list.push(d.avatarSmallSizeUrl);
+          if (d && d.profileImageUrl) list.push(d.profileImageUrl);
+          return list;
+        };
+        (function ask(i) {
+          statusJson(hosts[i] + '/rest/v1.0/profile/' + encodeURIComponent(user) + '/info', function (d) {
+            if (!d || typeof d.online !== 'boolean') {
+              if (i + 1 < hosts.length) ask(i + 1); else cb(null);
+              return;
+            }
+            cb({ online: d.online, picture: noPic ? '' : pictures(d, d.online) });
+          }, function (e) {
+            var st = e && (e.status || e.code);
+            if (st === 404 || st === 410) { cb({ online: false, picture: '' }); return; }
+            if (i + 1 < hosts.length) ask(i + 1); else cb(null);
           });
-        }, function () { cb(null); });
+        })(0);
+      },
+      refreshPicture: function (element, cb) {
+        this.roomStatus(element, function (r) { cb(r && r.picture ? r.picture : null); });
       }
     },
 
@@ -8751,6 +8779,18 @@
           });
         }
         return list;
+      },
+      refreshPicture: function (element, cb) {
+        var base = 'https://sxyprn.com';
+        fetchText(String(element.video || ''), function (html) {
+          var list = [], m, re = /<meta[^>]+(?:property|name)=["'](?:og:image|twitter:image)["'][^>]+content=["']([^"']+)["']/gi;
+          while ((m = re.exec(html))) list.push(absUrl(m[1], base));
+          re = /<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](?:og:image|twitter:image)["']/gi;
+          while ((m = re.exec(html))) list.push(absUrl(m[1], base));
+          re = /\b(?:poster|data-poster)=["']([^"']+)["']/gi;
+          while ((m = re.exec(html))) list.push(absUrl(m[1], base));
+          cb(list.length ? list : null);
+        }, function () { cb(null); });
       },
       loadList: function (params, success, error) {
         fetchText(this.buildUrl(params), function (html) {
