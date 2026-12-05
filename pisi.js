@@ -1598,6 +1598,19 @@
     return base + '/' + (page > 1 ? 'latest-updates/' + page + '/' : '');
   }
 
+  function tryUrls(urls, parse, success, error) {
+    var i = 0;
+    (function next() {
+      if (i >= urls.length) { error(); return; }
+      var u = urls[i++];
+      fetchText(u, function (html) {
+        var l = [];
+        try { l = parse(html); } catch (e) { }
+        if (l && l.length) success(l); else next();
+      }, function () { next(); }, /mode=async/.test(u) ? { 'X-Requested-With': 'XMLHttpRequest' } : undefined);
+    })();
+  }
+
   function dleBuildUrl(base, params, sortMap) {
     var page = params.page || 1;
     if (params.search) {
@@ -8087,6 +8100,693 @@
       }
     },
 
+    tvoeporno: {
+      name: 'TvoePorno',
+      baseUrl: 'https://m.tvoe-porno8.click',
+      sorts: [
+        { title: 'Новое', value: 'latest' },
+        { title: 'Популярное', value: 'popular' },
+        { title: 'Лучшее', value: 'top' }
+      ],
+      categories: [
+        { title: 'Все', slug: '' },
+        { title: 'Русское порно', slug: 'categories/russian' },
+        { title: 'Анал', slug: 'categories/anal' },
+        { title: 'Азиатки', slug: 'categories/asian' },
+        { title: '18-летние', slug: 'categories/18-year' },
+        { title: 'Японское порно', slug: 'categories/japanese' },
+        { title: 'Милфы', slug: 'categories/milf' },
+        { title: 'Лесбиянки', slug: 'categories/lesbian' },
+        { title: 'Минет', slug: 'categories/blowjob' },
+        { title: 'Большие сиськи', slug: 'categories/big-tits' },
+        { title: 'Блондинки', slug: 'categories/blondinki' },
+        { title: 'Кончают внутрь', slug: 'categories/creampie' },
+        { title: 'Втроем', slug: 'categories/threesome' },
+        { title: 'Массаж', slug: 'categories/massage' },
+        { title: 'Инцест', slug: 'categories/incest' },
+        { title: 'Эротика', slug: 'categories/erotic' },
+        { title: 'БДСМ и Фетиш', slug: 'categories/bdsm' },
+        { title: 'Зрелые женщины', slug: 'categories/zrelye' },
+        { title: 'Молодые', slug: 'categories/molodye' }
+      ],
+      buildUrl: function (params) {
+        return kvsBuildUrl('https://m.tvoe-porno8.click', params, { latest: 'latest-updates', popular: 'most-popular', top: 'top-rated' });
+      },
+      parseList: function (html) {
+        var base = 'https://m.tvoe-porno8.click';
+        var doc = new DOMParser().parseFromString(html, 'text/html');
+        var items = doc.querySelectorAll('.thumb.item');
+        var list = [], seen = {};
+        for (var i = 0; i < items.length; i++) {
+          var item = items[i];
+          var link = item.querySelector('a[href*="/video/"]');
+          var img = item.querySelector('img');
+          if (!link || !img) continue;
+          var href = absUrl(link.getAttribute('href') || '', base);
+          if (seen[href]) continue;
+          seen[href] = true;
+          var pic = img.getAttribute('src') || img.getAttribute('data-src') || '';
+          if (!pic || /^data:/i.test(pic)) continue;
+          var durEl = item.querySelector('.item-bottom .time, .time');
+          var prev = img.getAttribute('data-preview') || '';
+          var title = link.getAttribute('title') || img.getAttribute('alt') || 'Видео';
+          list.push({
+            name: title.replace(/\s+/g, ' ').replace(/\.$/, '').trim(),
+            picture: absUrl(pic, base),
+            preview: prev ? absUrl(prev, base) : '',
+            video: href,
+            time: durEl ? durEl.textContent.replace(/\s+/g, '').trim() : '',
+            needParse: true,
+            source: 'tvoeporno',
+            bookmark: {}
+          });
+        }
+        return list;
+      },
+      loadList: function (params, success, error) {
+        var self = this;
+        fetchText(this.buildUrl(params), function (html) {
+          try {
+            wrapList(self.parseList(html), params, success, error);
+          } catch (e) {
+            error();
+          }
+        }, error);
+      },
+      getVideoUrl: function (element, success, error) {
+        fetchText(element.video, function (html) {
+          var qualityMap = kvsQualities(html, 'https://m.tvoe-porno8.click');
+          var mainUrl = qualityDefault(qualityMap);
+          if (mainUrl) success(mainUrl, qualityMap, { headers: { 'Referer': element.video } });
+          else error('Ссылка на видео TvoePorno не найдена');
+        }, function () {
+          error('Ошибка загрузки страницы');
+        });
+      }
+    },
+
+    pornk: {
+      name: 'Pornk',
+      baseUrl: 'https://ps.pornk.top',
+      sorts: [
+        { title: 'Новое', value: 'latest' },
+        { title: 'Популярное', value: 'popular' },
+        { title: 'Лучшее', value: 'top' }
+      ],
+      categories: [
+        { title: 'Все', slug: '' },
+        { title: 'Красотки', slug: 'categories/krasotki' },
+        { title: 'БДСМ', slug: 'categories/bdsm' },
+        { title: 'Гангбанг', slug: 'categories/gangbang' },
+        { title: 'Сквиртинг', slug: 'categories/skvirting' },
+        { title: 'Зрелые', slug: 'categories/zrelye' },
+        { title: 'Групповуха', slug: 'categories/gruppovuha' },
+        { title: 'Блондинки', slug: 'categories/blondinki' },
+        { title: 'Брюнетки', slug: 'categories/bryunetki' },
+        { title: 'Лесби', slug: 'categories/lesbi' },
+        { title: 'Минет', slug: 'categories/minet' },
+        { title: 'Анал', slug: 'categories/anal' },
+        { title: 'Молодые', slug: 'categories/molodye' },
+        { title: 'Втроем', slug: 'categories/vtroem' },
+        { title: 'Азиатки', slug: 'categories/aziatki' },
+        { title: 'Большие сиськи', slug: 'categories/bolshie-siski' },
+        { title: 'Любительское', slug: 'categories/lyubitelskoe' }
+      ],
+      buildUrl: function (params) {
+        return kvsBuildUrl('https://ps.pornk.top', params, { latest: 'latest-updates', popular: 'most-popular', top: 'top-rated' });
+      },
+      parseList: function (html) {
+        var base = 'https://ps.pornk.top';
+        var doc = new DOMParser().parseFromString(html, 'text/html');
+        var items = doc.querySelectorAll('a.preview[href*="/video/"]');
+        var list = [], seen = {};
+        for (var i = 0; i < items.length; i++) {
+          var a = items[i];
+          var img = a.querySelector('img');
+          if (!img) continue;
+          var href = absUrl(a.getAttribute('href') || '', base);
+          if (seen[href]) continue;
+          seen[href] = true;
+          var pic = img.getAttribute('src') || img.getAttribute('data-src') || '';
+          if (!pic || /^data:/i.test(pic)) continue;
+          var titleEl = a.querySelector('.preview-title');
+          var durEl = a.querySelector('.preview-duration');
+          var title = (titleEl ? titleEl.textContent : '') || img.getAttribute('alt') || 'Видео';
+          list.push({
+            name: title.replace(/\s+/g, ' ').replace(/\.$/, '').trim(),
+            picture: absUrl(pic, base),
+            video: href,
+            time: durEl ? durEl.textContent.replace(/\s+/g, '').trim() : '',
+            needParse: true,
+            source: 'pornk',
+            bookmark: {}
+          });
+        }
+        return list;
+      },
+      parseQualities: function (html) {
+        var base = 'https://ps.pornk.top';
+        var map = {};
+        var m = html.match(/['"]file['"]\s*:\s*['"]([^'"]+)['"]/);
+        if (m) {
+          m[1].split(',').forEach(function (part) {
+            var q = part.match(/^\s*\[([^\]]+)\]\s*(\S+)\s*$/);
+            if (q) map[q[1]] = absUrl(q[2], base);
+          });
+        }
+        if (!Object.keys(map).length) {
+          var c = html.match(/itemprop=["']contentUrl["'][^>]*content=["']([^"']+)["']/);
+          if (c) map['480p'] = absUrl(c[1], base);
+        }
+        return map;
+      },
+      loadList: function (params, success, error) {
+        var self = this;
+        fetchText(this.buildUrl(params), function (html) {
+          try {
+            wrapList(self.parseList(html), params, success, error);
+          } catch (e) {
+            error();
+          }
+        }, error);
+      },
+      getVideoUrl: function (element, success, error) {
+        var self = this;
+        fetchText(element.video, function (html) {
+          var qualityMap = self.parseQualities(html);
+          var mainUrl = qualityDefault(qualityMap);
+          if (mainUrl) success(mainUrl, qualityMap, { headers: { 'Referer': 'https://ps.pornk.top/' } });
+          else error('Ссылка на видео Pornk не найдена');
+        }, function () {
+          error('Ошибка загрузки страницы');
+        });
+      }
+    },
+
+    trahkino: {
+      name: 'Trahkino',
+      baseUrl: 'https://trahkino.me',
+      sorts: [
+        { title: 'Новое', value: 'latest' },
+        { title: 'Популярное', value: 'popular' },
+        { title: 'Лучшее', value: 'top' }
+      ],
+      categories: [
+        { title: 'Все', slug: '' },
+        { title: 'Минет', slug: 'categories/minet' },
+        { title: 'Любительское', slug: 'categories/lyubitelskiy-seks' },
+        { title: 'Молодые', slug: 'categories/molodye' },
+        { title: 'Сперма', slug: 'categories/sperma' },
+        { title: 'Большие попки', slug: 'categories/bolshie-popki' },
+        { title: 'Красотки', slug: 'categories/krasotki' },
+        { title: 'Большие сиськи', slug: 'categories/bolshie-siski' },
+        { title: 'Анал', slug: 'categories/anal' },
+        { title: 'Большие члены', slug: 'categories/bolshie-hui' },
+        { title: 'От первого лица', slug: 'categories/ot-pervogo-lica' },
+        { title: 'Брюнетки', slug: 'categories/bryunetki' },
+        { title: 'Хардкор', slug: 'categories/hardkor' },
+        { title: 'Блондинки', slug: 'categories/blondinki' },
+        { title: 'Милфы', slug: 'categories/milfy' },
+        { title: 'Красивое', slug: 'categories/krasivyy-seks' },
+        { title: 'Женский оргазм', slug: 'categories/jenskiy-orgazm' },
+        { title: 'Русское', slug: 'categories/russkie' },
+        { title: 'Full HD', slug: 'categories/full-hd' },
+        { title: 'Домашнее', slug: 'categories/domashka' },
+        { title: 'Жесть', slug: 'categories/jest' },
+        { title: 'Пары', slug: 'categories/pary' },
+        { title: 'Соло', slug: 'categories/solo' },
+        { title: 'Мастурбация', slug: 'categories/masturbaciya' },
+        { title: 'Маленькие сиськи', slug: 'categories/malenkie-siski' },
+        { title: 'Фетиш', slug: 'categories/fetish' },
+        { title: 'Куни', slug: 'categories/kuni' },
+        { title: 'Хентай', slug: 'categories/hentay' },
+        { title: 'Дрочка члена', slug: 'categories/drochka-chlena' },
+        { title: 'Реальное', slug: 'categories/realnyy-seks' },
+        { title: 'Секс-игрушки', slug: 'categories/igrushki' }
+      ],
+      buildUrl: function (params) {
+        return kvsBuildUrl('https://trahkino.me', params, { latest: 'latest-updates', popular: 'most-popular', top: 'top-rated' });
+      },
+      loadList: function (params, success, error) {
+        fetchText(this.buildUrl(params), function (html) {
+          try {
+            wrapList(kvsItemsList(html, 'https://trahkino.me', '/video/', 'trahkino'), params, success, error);
+          } catch (e) {
+            error();
+          }
+        }, error);
+      },
+      getVideoUrl: function (element, success, error) {
+        fetchText(element.video, function (html) {
+          var raw = kvsQualities(html, 'https://trahkino.me');
+          var qualityMap = {};
+          Object.keys(raw).forEach(function (k) { qualityMap[/^\d+$/.test(k) ? k + 'p' : k] = raw[k]; });
+          var mainUrl = qualityDefault(qualityMap);
+          if (mainUrl) success(mainUrl, qualityMap, { headers: { 'Referer': element.video } });
+          else error('Ссылка на видео Trahkino не найдена');
+        }, function () {
+          error('Ошибка загрузки страницы');
+        });
+      }
+    },
+
+    whoreshub: {
+      name: 'WhoresHub',
+      baseUrl: 'https://www.whoreshub.com',
+      sorts: [
+        { title: 'Новое', value: 'latest' },
+        { title: 'Популярное', value: 'popular' },
+        { title: 'Лучшее', value: 'top' }
+      ],
+      categories: [
+        { title: 'Все', slug: '' },
+        { title: 'Big Ass', slug: 'categories/big-ass' },
+        { title: 'Babe', slug: 'categories/babe' },
+        { title: '4K Porn', slug: 'categories/4k-porn' },
+        { title: 'Behind The Scene (BTS)', slug: 'categories/behind-the-scene' },
+        { title: 'Japanese', slug: 'categories/japanese' },
+        { title: 'BBW', slug: 'categories/bbw' },
+        { title: 'Black', slug: 'categories/black' },
+        { title: 'Ass to mouth (ATM)', slug: 'categories/ass-to-mouth' },
+        { title: 'Lingerie', slug: 'categories/lingerie' },
+        { title: 'Brazilian', slug: 'categories/brazilian' },
+        { title: 'Virtual Reality (VR)', slug: 'categories/virtual-reality' },
+        { title: 'Ai', slug: 'categories/ai' },
+        { title: 'ASMR', slug: 'categories/autonomous-sensory-meridian-response-asmr' },
+        { title: 'School Girl', slug: 'categories/school-girl' },
+        { title: 'Cosplay', slug: 'categories/cosplay' },
+        { title: 'Group Sex', slug: 'categories/group-sex' },
+        { title: 'Swallow', slug: 'categories/swallow' },
+        { title: 'Jerk-Off Instructions (JOI)', slug: 'categories/jerk-off-instructions-joi' },
+        { title: '3D', slug: 'categories/3d' },
+        { title: 'Hentai', slug: 'categories/hentai' },
+        { title: 'Cum-swap', slug: 'categories/cum-swap' },
+        { title: 'Bukkake', slug: 'categories/bukkake' },
+        { title: 'Pissing', slug: 'categories/pissing' },
+        { title: 'Gangbang', slug: 'categories/gangbang' },
+        { title: 'Gaping', slug: 'categories/gaping' },
+        { title: 'Casting', slug: 'categories/casting' },
+        { title: 'Double Penetration (DP)', slug: 'categories/double-penetration' }
+      ],
+      buildUrl: function (params) {
+        return kvsBuildUrl('https://www.whoreshub.com', params, { latest: 'latest-updates', popular: 'most-popular', top: 'top-rated' });
+      },
+      parseList: function (html) {
+        var base = 'https://www.whoreshub.com';
+        var doc = new DOMParser().parseFromString(html, 'text/html');
+        var items = doc.querySelectorAll('a.item[href*="/videos/"]');
+        var list = [], seen = {};
+        for (var i = 0; i < items.length; i++) {
+          var a = items[i];
+          var img = a.querySelector('img');
+          if (!img) continue;
+          var href = absUrl(a.getAttribute('href') || '', base);
+          if (!/\/videos\/\d+\//.test(href) || seen[href]) continue;
+          seen[href] = true;
+          var pic = img.getAttribute('data-src') || img.getAttribute('data-original') || img.getAttribute('src') || '';
+          if (/^data:/i.test(pic)) pic = img.getAttribute('data-src') || img.getAttribute('data-original') || '';
+          if (!pic) continue;
+          var durEl = a.querySelector('.duration');
+          var descEl = a.querySelector('.description');
+          var prev = img.getAttribute('data-preview') || '';
+          var title = a.getAttribute('title') || (descEl ? descEl.textContent : '') || img.getAttribute('alt') || 'Видео';
+          list.push({
+            name: title.replace(/\s+/g, ' ').replace(/\.$/, '').trim(),
+            picture: absUrl(pic, base),
+            preview: prev ? absUrl(prev, base) : '',
+            video: href,
+            time: durEl ? durEl.textContent.replace(/\s+/g, '').trim() : '',
+            needParse: true,
+            source: 'whoreshub',
+            bookmark: {}
+          });
+        }
+        return list;
+      },
+      loadList: function (params, success, error) {
+        var self = this;
+        fetchText(this.buildUrl(params), function (html) {
+          try {
+            wrapList(self.parseList(html), params, success, error);
+          } catch (e) {
+            error();
+          }
+        }, error);
+      },
+      getVideoUrl: function (element, success, error) {
+        fetchText(element.video, function (html) {
+          var qualityMap = kvsQualities(html, 'https://www.whoreshub.com');
+          var mainUrl = qualityDefault(qualityMap);
+          if (mainUrl) success(mainUrl, qualityMap, { headers: { 'Referer': element.video } });
+          else error('Ссылка на видео WhoresHub не найдена');
+        }, function () {
+          error('Ошибка загрузки страницы');
+        });
+      }
+    },
+
+    pornoblesk: {
+      name: 'PornoBlesk',
+      baseUrl: 'https://wvw.pornoblesk.art',
+      sorts: [
+        { title: 'Новое', value: 'latest' },
+        { title: 'Популярное', value: 'popular' },
+        { title: 'Лучшее', value: 'top' }
+      ],
+      categories: [
+        { title: 'Все', slug: '' },
+        { title: 'Домашнее русское порно', slug: 'categories/domashnee-russkoe-porno' },
+        { title: 'Секс', slug: 'categories/seks' },
+        { title: 'Оргазм', slug: 'categories/orgazm' },
+        { title: 'Жесткий секс', slug: 'categories/jestkiy-seks' },
+        { title: 'Сиськи', slug: 'categories/siski' },
+        { title: 'В жопу', slug: 'categories/v-jopu' },
+        { title: 'Зрелые', slug: 'categories/zrelye' },
+        { title: 'Минет', slug: 'categories/minet' },
+        { title: 'Молодые', slug: 'categories/molodye' },
+        { title: 'Анал', slug: 'categories/anal' },
+        { title: 'Раком', slug: 'categories/rakom' },
+        { title: 'Лесбиянки', slug: 'categories/lesbiyanki' }
+      ],
+      buildUrl: function (params) {
+        var base = 'https://wvw.pornoblesk.art';
+        var page = params.page || 1;
+        if (params.search) {
+          var q = encodeURIComponent(params.search);
+          if (page > 1) {
+            return base + '/today/' + q + '/?mode=async&function=get_block&block_id=list_videos_videos_list_search_result&q=' + q +
+              '&category_ids=&sort_by=&from_videos=' + page + '&from_albums=' + page + '&_=' + Date.now();
+          }
+          return base + '/today/' + q + '/';
+        }
+        return kvsBuildUrl(base, params, { latest: 'latest-updates', popular: 'most-popular', top: 'top-rated' });
+      },
+      buildUrls: function (params) {
+        var base = 'https://wvw.pornoblesk.art';
+        var page = params.page || 1;
+        if (params.cat && page > 1) {
+          return [
+            base + '/' + params.cat + '/?mode=async&function=get_block&block_id=list_videos_common_videos_list&sort_by=post_date&from=' + page + '&_=' + Date.now(),
+            kvsBuildUrl(base, params, {})
+          ];
+        }
+        return [this.buildUrl(params)];
+      },
+      parseList: function (html) {
+        var base = 'https://wvw.pornoblesk.art';
+        var doc = new DOMParser().parseFromString(html, 'text/html');
+        var items = doc.querySelectorAll('.item > a[href*="/videos/"]');
+        var list = [], seen = {};
+        for (var i = 0; i < items.length; i++) {
+          var a = items[i];
+          var img = a.querySelector('img');
+          if (!img) continue;
+          var href = absUrl(a.getAttribute('href') || '', base);
+          if (!/\/videos\/\d+\//.test(href) || seen[href]) continue;
+          var pic = img.getAttribute('data-src') || img.getAttribute('data-webp') || img.getAttribute('data-original') || '';
+          if (!pic) pic = img.getAttribute('src') || '';
+          if (!pic || /^data:/i.test(pic)) continue;
+          seen[href] = true;
+          var durEl = a.querySelector('.duration');
+          var titleEl = a.querySelector('.title');
+          var title = a.getAttribute('title') || (titleEl ? titleEl.textContent : '') || img.getAttribute('alt') || 'Видео';
+          list.push({
+            name: title.replace(/\s+/g, ' ').trim(),
+            picture: absUrl(pic, base),
+            video: href,
+            time: durEl ? durEl.textContent.replace(/\s+/g, '').trim() : '',
+            needParse: true,
+            source: 'pornoblesk',
+            bookmark: {}
+          });
+        }
+        return list;
+      },
+      loadList: function (params, success, error) {
+        var self = this;
+        tryUrls(this.buildUrls(params), function (h) { return self.parseList(h); }, function (list) {
+          wrapList(list, params, success, error);
+        }, error);
+      },
+      getVideoUrl: function (element, success, error) {
+        var base = 'https://wvw.pornoblesk.art';
+        fetchText(element.video, function (html) {
+          var qualityMap = kvsQualities(html, base);
+          var hd = /video_url_hd['"]?\s*:\s*['"]1['"]/.test(html);
+          var keys = Object.keys(qualityMap);
+          if (keys.length === 1 && keys[0] === '480p' && hd && !/video_url_text/.test(html)) {
+            qualityMap = { 'HD': qualityMap['480p'] };
+          }
+          var mainUrl = qualityDefault(qualityMap);
+          if (mainUrl) success(mainUrl, qualityMap, { headers: { 'Referer': base + '/' } });
+          else error('Ссылка на видео PornoBlesk не найдена');
+        }, function () {
+          error('Ошибка загрузки страницы');
+        });
+      }
+    },
+
+    rusvideos: {
+      name: 'RusVideos',
+      baseUrl: 'https://rusvideos.net',
+      sorts: [
+        { title: 'Новое', value: 'latest' },
+        { title: 'Популярное', value: 'popular' },
+        { title: 'Обсуждаемое', value: 'comments' }
+      ],
+      categories: [
+        { title: 'Все', slug: '' },
+        { title: 'Зрелые', slug: 'zrelye' },
+        { title: 'Молодые', slug: 'molodye' },
+        { title: 'Бабули', slug: 'babuli' },
+        { title: 'Зрелые с молодыми', slug: 'zrelye-s-molodymi' },
+        { title: 'Инцест', slug: 'incest' },
+        { title: 'Мама и сын', slug: 'mama-i-syn' },
+        { title: 'Анал', slug: 'anal' },
+        { title: 'Минет', slug: 'minet' },
+        { title: 'Кунилингус', slug: 'kunilingus' },
+        { title: 'Двойное проникновение', slug: 'dvoynoe-proniknovenie' },
+        { title: 'Толстые', slug: 'tolstye' },
+        { title: 'Худенькие', slug: 'xudenkie' },
+        { title: 'Крупным планом', slug: 'krupnym-planom' },
+        { title: 'Лесбиянки', slug: 'lesbian' },
+        { title: 'Мастурбация', slug: 'masturbaciya' },
+        { title: 'Секс-игрушки', slug: 'seks-igrushki' },
+        { title: 'Соло', slug: 'solo' },
+        { title: 'Групповухи', slug: 'gruppovuxi' },
+        { title: 'Пикап', slug: 'pikap' },
+        { title: 'Кастинги', slug: 'kastingi' },
+        { title: 'На улице', slug: 'na-ulice' },
+        { title: 'Рогоносцы (измена)', slug: 'rogonoscy-izmena' },
+        { title: 'Спящие', slug: 'spyashhie' },
+        { title: 'Большие сиськи', slug: 'bolshie-siski' },
+        { title: 'Большие члены', slug: 'bolshoj-chlen' },
+        { title: 'Большие жопы', slug: 'bolshie-zhopy' },
+        { title: 'Сперма и камшоты', slug: 'sperma-i-kamshoty' },
+        { title: 'Блондинки', slug: 'blondinki' },
+        { title: 'Брюнетки', slug: 'bryunetki' },
+        { title: 'Рыжие', slug: 'redhead' },
+        { title: 'Целки', slug: 'celki' },
+        { title: 'В чулках / колготках', slug: 'v-chulkax-kolgotkax' },
+        { title: 'Нижнее белье', slug: 'nizhnee-bele' },
+        { title: 'В униформе', slug: 'v-uniforme' },
+        { title: 'Фетиш ногами', slug: 'fetish-nogami' },
+        { title: 'БДСМ и извращения', slug: 'bdsm-i-izvrashheniya' },
+        { title: 'Частное / любительское', slug: 'chastnoe-lyubitelskoe' },
+        { title: 'От первого лица', slug: 'ot-pervogo-lica' },
+        { title: 'Волосатые щели', slug: 'volosatye-shheli' },
+        { title: 'Бритая пизда', slug: 'britaya-pizda' },
+        { title: 'Вебкам', slug: 'vebkam' },
+        { title: 'Красивое порно', slug: 'krasivoe-porno' },
+        { title: 'Пьяный секс', slug: 'pyanyj-seks' },
+        { title: 'Жесткое', slug: 'zhestkoe' },
+        { title: 'По принуждению', slug: 'po-prinuzhdeniyu' },
+        { title: 'Русские заграницей', slug: 'russkie-zagranicej' }
+      ],
+      buildUrl: function (params) {
+        var base = 'https://rusvideos.net';
+        var page = params.page || 1;
+        var tail = page > 1 ? '/' + page : '';
+        if (params.search) {
+          var qs = params.sort === 'popular' ? '?sort=mv' : (params.sort === 'comments' ? '?sort=mc' : '');
+          return base + '/poisk/' + encodeURIComponent(params.search) + tail + qs;
+        }
+        var sq = params.sort === 'popular' ? '?sortirovka=popularnoe' : (params.sort === 'comments' ? '?sortirovka=mc' : '');
+        if (params.cat) return base + '/' + String(params.cat).replace(/^\/+|\/+$/g, '') + tail + sq;
+        return base + (tail || '/') + sq;
+      },
+      parseList: function (html) {
+        var base = 'https://rusvideos.net';
+        var doc = new DOMParser().parseFromString(html, 'text/html');
+        var items = doc.querySelectorAll('.thumb a.thumb-in[href*="/rolik/"]');
+        var list = [], seen = {};
+        for (var i = 0; i < items.length; i++) {
+          var a = items[i];
+          var img = a.querySelector('img.thumb-cover') || a.querySelector('img');
+          if (!img) continue;
+          var href = absUrl(a.getAttribute('href') || '', base);
+          if (seen[href]) continue;
+          var pic = img.getAttribute('data-src') || img.getAttribute('src') || '';
+          if (!pic || /^data:/i.test(pic)) continue;
+          seen[href] = true;
+          var timeEl = a.querySelector('.ttime');
+          var titleEl = a.querySelector('.thumb-title');
+          var title = (titleEl ? titleEl.textContent : '') || img.getAttribute('alt') || 'Видео';
+          var prev = img.getAttribute('data-video') || '';
+          list.push({
+            name: title.replace(/\s+/g, ' ').trim(),
+            picture: absUrl(pic, base),
+            preview: prev ? absUrl(prev, base) : '',
+            video: href,
+            time: timeEl ? timeEl.textContent.replace(/\s+/g, ' ').trim() : '',
+            needParse: true,
+            source: 'rusvideos',
+            bookmark: {}
+          });
+        }
+        return list;
+      },
+      loadList: function (params, success, error) {
+        var self = this;
+        fetchText(this.buildUrl(params), function (html) {
+          try {
+            wrapList(self.parseList(html), params, success, error);
+          } catch (e) {
+            error();
+          }
+        }, error);
+      },
+      getVideoUrl: function (element, success, error) {
+        var base = 'https://rusvideos.net';
+        fetchText(element.video, function (html) {
+          var m = html.match(/new\s+Playerjs\s*\(\s*\{[^}]*?\bfile\s*:\s*['"]([^'"]+)['"]/);
+          if (!m || !m[1]) { error('Ссылка на видео RusVideos не найдена'); return; }
+          var raw = m[1].replace(/&amp;/g, '&');
+          var qualityMap = {};
+          var multi = raw.match(/\[[^\]]+\][^,\[]+/g);
+          if (multi && raw.charAt(0) === '[') {
+            multi.forEach(function (p) {
+              var mm = p.match(/^\[([^\]]+)\](.+)$/);
+              if (mm) qualityMap[mm[1]] = absUrl(mm[2], base);
+            });
+          } else {
+            qualityMap['HD'] = absUrl(raw, base);
+          }
+          var mainUrl = qualityDefault(qualityMap);
+          if (mainUrl) success(mainUrl, qualityMap, { headers: { 'Referer': element.video, 'Origin': base } });
+          else error('Ссылка на видео RusVideos не найдена');
+        }, function () {
+          error('Ошибка загрузки страницы');
+        });
+      }
+    },
+
+    ggporevo: {
+      name: 'GGPorevo',
+      baseUrl: 'https://aaa.ggporevo.art',
+      sorts: [
+        { title: 'Новое', value: 'latest' },
+        { title: 'Популярное', value: 'popular' },
+        { title: 'Лучшее', value: 'top' }
+      ],
+      categories: [
+        { title: 'Все', slug: '' },
+        { title: 'Молодые', slug: 'categories/molodye' },
+        { title: 'ЖМЖ', slug: 'categories/jmj' },
+        { title: 'Соло', slug: 'categories/solo' },
+        { title: 'Ретро', slug: 'categories/retro' },
+        { title: 'Фистинг', slug: 'categories/fisting' },
+        { title: 'Куколды', slug: 'categories/kukoldy' },
+        { title: 'Жесткое', slug: 'categories/jestkoe' },
+        { title: 'Большие сиськи', slug: 'categories/bolshie-siski' },
+        { title: 'Межрасовое', slug: 'categories/mejrasovoe' },
+        { title: 'Игрушки', slug: 'categories/igrushki' },
+        { title: 'Домашний анал', slug: 'categories/domashniy-anal' },
+        { title: 'Проститутки', slug: 'categories/prostitutki' },
+        { title: 'Секретарши', slug: 'categories/sekretarshi' },
+        { title: 'Веб камеры', slug: 'categories/veb-kamery' },
+        { title: 'Частное', slug: 'categories/chastnoe' },
+        { title: 'Красивое', slug: 'categories/krasivoe' },
+        { title: 'Невесты', slug: 'categories/nevesty' },
+        { title: 'В чулках', slug: 'categories/v-chulkah' },
+        { title: 'Камшоты', slug: 'categories/kamshoty' }
+      ],
+      buildUrls: function (params) {
+        var base = 'https://aaa.ggporevo.art';
+        var page = params.page || 1;
+        if (params.search) {
+          var q = encodeURIComponent(params.search);
+          if (page > 1) return [base + '/search/' + q + '/' + page + '/', base + '/search/?q=' + q + '&from_videos=' + page];
+          return [base + '/search/' + q + '/', base + '/search/?q=' + q];
+        }
+        if (params.cat) {
+          var cat = String(params.cat).replace(/^\/+|\/+$/g, '');
+          if (page > 1) {
+            return [
+              base + '/' + cat + '/?mode=async&function=get_block&block_id=list_videos_common_videos_list&sort_by=post_date&from=' + page + '&_=' + Date.now(),
+              base + '/' + cat + '/' + page + '/'
+            ];
+          }
+          return [base + '/' + cat + '/'];
+        }
+        if (params.sort === 'popular') return [base + '/most-popular/' + (page > 1 ? page + '/' : '')];
+        if (params.sort === 'top') return [base + '/top-rated/' + (page > 1 ? page + '/' : '')];
+        if (page > 1) return [base + '/' + page + '/', base + '/latest-updates/' + page + '/'];
+        return [base + '/'];
+      },
+      parseList: function (html) {
+        var base = 'https://aaa.ggporevo.art';
+        var doc = new DOMParser().parseFromString(html, 'text/html');
+        var items = doc.querySelectorAll('.item > a[href*="/rolik/"]');
+        var list = [], seen = {};
+        for (var i = 0; i < items.length; i++) {
+          var a = items[i];
+          var img = a.querySelector('img');
+          if (!img) continue;
+          var href = absUrl(a.getAttribute('href') || '', base);
+          if (!/\/rolik\/\d+\//.test(href) || seen[href]) continue;
+          var pic = img.getAttribute('data-src') || img.getAttribute('data-webp') || '';
+          if (!pic) pic = img.getAttribute('src') || '';
+          if (!pic || /^data:/i.test(pic)) continue;
+          seen[href] = true;
+          var durEl = a.querySelector('.duration');
+          var titleEl = a.querySelector('.title');
+          var title = a.getAttribute('title') || (titleEl ? titleEl.textContent : '') || img.getAttribute('alt') || 'Видео';
+          list.push({
+            name: title.replace(/\s+/g, ' ').trim(),
+            picture: absUrl(pic, base),
+            video: href,
+            time: durEl ? durEl.textContent.replace(/\s+/g, '').trim() : '',
+            needParse: true,
+            source: 'ggporevo',
+            bookmark: {}
+          });
+        }
+        return list;
+      },
+      loadList: function (params, success, error) {
+        var self = this;
+        tryUrls(this.buildUrls(params), function (h) { return self.parseList(h); }, function (list) {
+          wrapList(list, params, success, error);
+        }, error);
+      },
+      getVideoUrl: function (element, success, error) {
+        var base = 'https://aaa.ggporevo.art';
+        fetchText(element.video, function (html) {
+          var qualityMap = kvsQualities(html, base);
+          var keys = Object.keys(qualityMap);
+          if (keys.length === 1 && keys[0] === '480p' && !/video_url_text/.test(html)) {
+            qualityMap = { 'HD': qualityMap['480p'] };
+          }
+          var mainUrl = qualityDefault(qualityMap);
+          if (mainUrl) success(mainUrl, qualityMap, { headers: { 'Referer': base + '/' } });
+          else error('Ссылка на видео GGPorevo не найдена');
+        }, function () {
+          error('Ошибка загрузки страницы');
+        });
+      }
+    },
+
     spankbang: {
       name: 'SpankBang',
       baseUrl: 'https://spankbang.party',
@@ -9161,6 +9861,8 @@
     youporn: { pages: ['https://www.youporn.com/categories/'] },
     xgroovy: { pages: ['https://xgroovy.com/categories/'] },
     porntrex: { pages: ['https://www.porntrex.com/categories/'] },
+    pornoblesk: { pages: ['https://wvw.pornoblesk.art/categories/'] },
+    ggporevo: { pages: ['https://aaa.ggporevo.art/categories/'] },
     xxxi: { pages: ['https://xxxi.porn/categories/'] },
     porno365: { pages: ['http://7porno365.fun/categories/', 'http://7porno365.fun/'] },
     rusuchka: { pages: ['https://rusuchka.com/kategorii/', 'https://rusuchka.com/'] },
@@ -9172,6 +9874,8 @@
     wowxxx: { pages: ['https://www.wowxxx.to/categories/'] },
     rusoska: { pages: ['https://m.rusoska.live/categories/'] },
     ebasos: { pages: ['https://mod.ebasos.org/categories/'] },
+    tvoeporno: { pages: ['https://m.tvoe-porno8.click/categories/'] },
+    pornk: { pages: ['https://ps.pornk.top/categories/'] },
     xxxperevod: { pages: ['https://xxxperevod.icu/categories/'] },
     spankbang: { pages: ['https://spankbang.party/categories', 'https://spankbang.party/'] },
     youjizz: {
@@ -9239,7 +9943,7 @@
       var img = a.querySelector('img');
       if (!title && img) title = (img.getAttribute('alt') || '').trim();
       title = title.replace(/\s+[\d.,]+\s*[KkMm]?\+?\s*(videos?|видео|клипов)?$/i, '').trim();
-      if (!title || title.length > 40) return;
+      if (!title || title.length > 40 || /^\d+$/.test(title)) return;
       if (title === title.toLowerCase()) title = title.replace(/(^|[\s\-])([a-zа-яё])/g, function (m, a, b) { return a + b.toUpperCase(); });
       seen[slug] = true;
       out.push({ title: title, slug: slug });
@@ -9324,6 +10028,10 @@
     tnaflix: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 4v16M18 4v16M2 9h4M18 9h4M2 15h4M18 15h4"/><polygon points="10 9.5 15 12 10 14.5" fill="currentColor" stroke="none"/></svg>',
     pornone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10.5 8.5l2-1v9"/></svg>',
     ebalovo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 8.5H9.5v7H15M9.5 12H14"/></svg>',
+    tvoeporno: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 9h8M12 9v7"/></svg>',
+    pornk: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 16V8h3.5a2.2 2.2 0 0 1 0 4.4H9"/></svg>',
+    trahkino: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 9h8M12 9v7"/><path d="M16 16l-4-4"/></svg>',
+    whoreshub: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7.5 9l1.5 6 3-4.5 3 4.5 1.5-6"/></svg>',
     strip2: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 3 21 12 12 21 3 12 12 3"/><polygon points="10.5 9.5 15.5 12 10.5 14.5" fill="currentColor" stroke="none"/></svg>',
     rule34video: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="4"/><path d="M7 12h4M9 10v4"/><circle cx="15.5" cy="11" r="1" fill="currentColor"/><circle cx="17.5" cy="13" r="1" fill="currentColor"/></svg>',
     rule34gen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z"/></svg>'
