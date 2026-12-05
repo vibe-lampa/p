@@ -166,7 +166,47 @@
     }
   }
 
+  // Android: native GET (Reguest.native -> sendGet) reads the WHOLE body into a StringWriter.
+  // If the CDN ignores Range and answers 200, a full video lands in the heap -> OutOfMemoryError.
+  // So on Android we probe via XHR and abort as soon as headers arrive (body is never read).
+  function probeMediaXhr(url, done, referer, strict) {
+    var finished = false, x = null;
+    var finish = function (ok) {
+      if (finished) return;
+      finished = true;
+      try { if (x) x.abort(); } catch (e) { }
+      done(ok);
+    };
+    var hdr = { 'Range': 'bytes=0-1' };
+    var needsForbidden = false;
+    if (referer && typeof referer === 'object') { for (var hk in referer) hdr[hk] = referer[hk]; }
+    else if (referer) hdr['Referer'] = referer;
+    for (var k in hdr) { if (/^(referer|origin|user-agent|host|cookie)$/i.test(k)) needsForbidden = true; }
+    try {
+      x = new XMLHttpRequest();
+      x.open('GET', url, true);
+      x.timeout = strict ? 10000 : 7000;
+      for (var h in hdr) { try { x.setRequestHeader(h, hdr[h]); } catch (e) { } }
+      x.onreadystatechange = function () {
+        if (x.readyState < 2) return;
+        var st = x.status;
+        if (st === 200 || st === 206 || (st >= 300 && st < 400)) { finish(true); return; }
+        if (st === 404 || st === 410) { finish(false); return; }
+        // 403 with Referer/Origin we cannot send from XHR = inconclusive, not dead
+        if (st === 403) { finish(needsForbidden ? true : false); return; }
+        // status 0 (CORS / network) = cannot verify without reading the body -> don't drop the link
+        finish(true);
+      };
+      x.onerror = function () { finish(true); };
+      x.ontimeout = function () { finish(true); };
+      x.send();
+    } catch (err) {
+      finish(true);
+    }
+  }
+
   function probeMedia(url, done, referer, strict) {
+    if (xhIsAndroid()) { probeMediaXhr(url, done, referer, strict); return; }
     var finished = false;
     var finish = function (ok) { if (!finished) { finished = true; done(ok); } };
     var hdr = { 'Range': 'bytes=0-1' };
