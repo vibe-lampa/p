@@ -1557,6 +1557,104 @@
     return list;
   }
 
+
+  function xmoviesCards(html, base) {
+    var doc = new DOMParser().parseFromString(html, 'text/html');
+    var anchors = doc.querySelectorAll('a[href]');
+    var list = [], seen = {};
+    for (var i = 0; i < anchors.length; i++) {
+      var a = anchors[i];
+      var href = a.getAttribute('href') || '';
+      if (!/^\/[^\/?#]+$/.test(href)) continue;
+      if (/^\/(categories|category|pages|search|new-search|page|tags|api|live)$/i.test(href)) continue;
+      if (a.closest && a.closest('#top-posts-carousel')) continue;
+      var img = a.querySelector('img');
+      var h3 = a.querySelector('h3');
+      if (!img || !h3 || seen[href]) continue;
+      seen[href] = true;
+      var title = h3.getAttribute('title') || h3.textContent || img.getAttribute('alt') || 'Видео';
+      var pic = img.getAttribute('src') || img.getAttribute('data-src') || '';
+      list.push({
+        name: title.replace(/\s+/g, ' ').trim(),
+        picture: absUrl(pic, base),
+        video: absUrl(href, base),
+        time: '',
+        needParse: true,
+        source: 'xmovies',
+        bookmark: {}
+      });
+    }
+    return list;
+  }
+
+
+  function huyambaCards(html, base) {
+    var doc = new DOMParser().parseFromString(html, 'text/html');
+    var links = doc.querySelectorAll('a.card[href*="/video/"]');
+    var list = [], seen = {};
+    for (var i = 0; i < links.length; i++) {
+      var a = links[i];
+      var href = absUrl(a.getAttribute('href') || '', base);
+      if (!/\/video\/\d+\/?/.test(href) || seen[href]) continue;
+      var img = a.querySelector('img');
+      if (!img) continue;
+      seen[href] = true;
+      var titleEl = a.querySelector('.content .title');
+      var durEl = a.querySelector('.sticky .box');
+      var pic = img.getAttribute('data-original') || img.getAttribute('data-webp') || img.getAttribute('src') || '';
+      if (/^data:/i.test(pic)) pic = img.getAttribute('data-original') || '';
+      var title = a.getAttribute('title') || (titleEl ? titleEl.textContent : '') || img.getAttribute('alt') || 'Видео';
+      var prev = img.getAttribute('data-preview') || '';
+      list.push({
+        name: title.replace(/\s+/g, ' ').trim(),
+        picture: absUrl(pic, base),
+        preview: prev ? absUrl(prev, base) : '',
+        video: href,
+        time: durEl ? durEl.textContent.replace(/\s+/g, '').trim() : '',
+        needParse: true,
+        source: 'huyamba',
+        bookmark: {}
+      });
+    }
+    return list;
+  }
+
+
+  // Превью Slivach: сервер отдаёт 404 без Referer. Воркер lampasochka сам ставит Referer = origin картинки.
+  function slivachImgProxy(url) {
+    return CORS_PROXY + encodeURIComponent(url);
+  }
+
+  function slivachCards(html, base) {
+    var doc = new DOMParser().parseFromString(html, 'text/html');
+    var items = doc.querySelectorAll('.item');
+    var list = [], seen = {};
+    for (var i = 0; i < items.length; i++) {
+      var item = items[i];
+      var link = item.querySelector('a.item-link[href]');
+      var img = item.querySelector('img');
+      if (!link || !img) continue;
+      var href = absUrl(link.getAttribute('href') || '', base);
+      if (!/\/\d+-[^\/]+\.html/.test(href) || seen[href]) continue;
+      seen[href] = true;
+      var titleEl = item.querySelector('.item-title');
+      var durEl = item.querySelector('.meta-time');
+      var pic = img.getAttribute('data-src') || img.getAttribute('src') || '';
+      if (/^data:/i.test(pic)) pic = img.getAttribute('data-src') || '';
+      list.push({
+        name: ((titleEl ? titleEl.textContent : '') || img.getAttribute('alt') || 'Видео').replace(/\s+/g, ' ').trim(),
+        picture: slivachImgProxy(absUrl(pic, base)),
+        picture_direct: absUrl(pic, base),
+        video: href,
+        time: durEl ? durEl.textContent.replace(/\s+/g, '').trim() : '',
+        needParse: true,
+        source: 'slivach',
+        bookmark: {}
+      });
+    }
+    return list;
+  }
+
   function kvsBuildUrl(base, params, sortMap) {
     var page = params.page || 1;
     var tail = page > 1 ? page + '/' : '';
@@ -8664,6 +8762,273 @@
           var mainUrl = qualityDefault(qualityMap);
           if (mainUrl) success(mainUrl, qualityMap);
           else error('Ссылка на видео XXXPerevod не найдена');
+        }, function () {
+          error('Ошибка загрузки страницы');
+        });
+      }
+    },
+
+    xmovies: {
+      name: 'XMovies',
+      baseUrl: 'https://xmoviesforyou.com',
+      sorts: [
+        { title: 'Новое', value: 'latest' }
+      ],
+      categories: [
+        { title: 'Все', slug: '' },
+        { title: 'Brunette', slug: 'category/brunette' },
+        { title: 'Blonde', slug: 'category/blonde' },
+        { title: 'Teen', slug: 'category/teen' },
+        { title: 'MILF', slug: 'category/milf' },
+        { title: 'Threesome', slug: 'category/threesome' },
+        { title: 'Interracial', slug: 'category/interracial' },
+        { title: 'Redhead', slug: 'category/redhead' },
+        { title: 'Anal', slug: 'category/anal' },
+        { title: 'Lesbian', slug: 'category/lesbian' },
+        { title: 'Asian', slug: 'category/asian' },
+        { title: 'Latina', slug: 'category/latina' },
+        { title: 'Tattoo', slug: 'category/tattoo' },
+        { title: 'Orgy', slug: 'category/orgy' },
+        { title: 'BangBros', slug: 'category/bangbros' },
+        { title: 'NaughtyAmerica', slug: 'category/naughtyamerica' },
+        { title: 'Ebony', slug: 'category/ebony' },
+        { title: 'TeamSkeet', slug: 'category/teamskeet' },
+        { title: 'Brazzers', slug: 'category/brazzers' },
+        { title: 'Gangbang', slug: 'category/gangbang' },
+        { title: 'BDSM', slug: 'category/bdsm' },
+        { title: 'RealityKings', slug: 'category/realitykings' },
+        { title: '21Sextury', slug: 'category/21sextury' },
+        { title: 'Squirt', slug: 'category/squirt' },
+        { title: 'Mofos', slug: 'category/mofos' },
+        { title: 'Hardcore', slug: 'category/hardcore' },
+        { title: 'Masturbation', slug: 'category/masturbation' },
+        { title: 'Kinky', slug: 'category/kinky' },
+        { title: 'PornPros', slug: 'category/pornpros' },
+        { title: 'Spizoo', slug: 'category/spizoo' },
+        { title: 'Compilation', slug: 'category/compilation-69ab02aa689a1' },
+        { title: 'DVD', slug: 'category/dvd' },
+        { title: 'DDFNetwork', slug: 'category/ddfnetwork' },
+        { title: 'Big Ass', slug: 'category/big-ass-69e5cac12eaa5' },
+        { title: 'A2M', slug: 'category/a2m-69e5cac12ecf0' },
+        { title: 'HotGuysFuck', slug: 'category/hotguysfuck-69e839f7eaced' },
+        { title: 'AdultTime', slug: 'category/adulttime-69907a252fb37' },
+        { title: 'Big Tits', slug: 'category/big-tits-69e5cac12e434' },
+        { title: 'Killergram', slug: 'category/killergram' },
+        { title: 'Cumlouder', slug: 'category/cumlouder' }
+      ],
+      buildUrl: function (params) {
+        var base = 'https://xmoviesforyou.com';
+        var page = params.page || 1;
+        if (params.search) {
+          return base + '/new-search?q=' + encodeURIComponent(params.search) + '&sort=relevance' + (page > 1 ? '&page=' + page : '');
+        }
+        if (params.cat) return base + '/' + params.cat + (page > 1 ? '?page=' + page : '');
+        return base + '/' + (page > 1 ? 'page/' + page : '');
+      },
+      loadList: function (params, success, error) {
+        fetchText(this.buildUrl(params), function (html) {
+          try {
+            wrapList(xmoviesCards(html, 'https://xmoviesforyou.com'), params, success, error);
+          } catch (e) {
+            error();
+          }
+        }, error);
+      },
+      getVideoUrl: function (element, success, error) {
+        var base = 'https://xmoviesforyou.com';
+        fetchText(element.video, function (html) {
+          var id = /const\s+videoId\s*=\s*["']([^"']+)["']/.exec(html);
+          var tg = /const\s+target\s*=\s*["']([^"']+)["']/.exec(html);
+          if (!id) { error('ID видео XMovies не найден'); return; }
+          var api = base + '/api/stream/' + encodeURIComponent(id[1]) + '?target=' + encodeURIComponent(tg ? tg[1] : 'dedi_1');
+          fetchText(api, function (txt) {
+            var url = '';
+            try { url = JSON.parse(txt).url || ''; } catch (e) { }
+            if (!url) { var m = /https?:[^"'\s]+\.m3u8[^"'\s]*/.exec(String(txt).replace(/\\\//g, '/')); url = m ? m[0] : ''; }
+            if (url) { var q = {}; q['HLS'] = url; success(url, q); }
+            else error('Ссылка на видео XMovies не найдена');
+          }, function () {
+            error('Ошибка запроса потока');
+          }, { 'Accept': 'application/json', 'Referer': element.video });
+        }, function () {
+          error('Ошибка загрузки страницы');
+        });
+      }
+    },
+
+    huyamba: {
+      name: 'Huyamba',
+      baseUrl: 'https://ru.huyamba.name',
+      iconHtml: '<img src="data:image/png;base64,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" style="width:1.65em;height:1.65em;display:block;object-fit:contain;" alt="">',
+      sorts: [
+        { title: 'Новое', value: 'latest' },
+        { title: 'Популярное', value: 'popular' }
+      ],
+      categories: [
+        { title: 'Все', slug: '' },
+        { title: 'Куколд порно', slug: 'categories/cuckold-porn/' },
+        { title: 'Минет', slug: 'categories/blowjob-porn/' },
+        { title: 'Худые', slug: 'categories/skinny-porn/' },
+        { title: 'Соло', slug: 'categories/solo-striptease/' },
+        { title: 'Большие толстые члены', slug: 'categories/big-dick-porn/' },
+        { title: 'Сперма', slug: 'categories/sperm-squirt-porn/' },
+        { title: 'Орал', slug: 'categories/oral-porn-videos/' },
+        { title: 'Порно пародии', slug: 'categories/xxx-porn-parody/' },
+        { title: 'Фистинг', slug: 'categories/fisting-porn-videos/' },
+        { title: 'Межрассовое Порно', slug: 'categories/interracial-porn-videos/' },
+        { title: 'Старушки', slug: 'categories/granny-porn-videos/' },
+        { title: 'Сексуальные девушки', slug: 'categories/lesbians-porn-videos/' },
+        { title: 'Порно знаменитостей', slug: 'categories/celebrities-porn-videos/' },
+        { title: 'Ретро порно фильмы', slug: 'categories/retro-porno-filmy/' },
+        { title: 'Анал и Анальный секс', slug: 'categories/anal-porn/' },
+        { title: 'Азиатки', slug: 'categories/asian-porn-videos/' },
+        { title: 'Классика', slug: 'categories/classic-love-kisses-erotic/' },
+        { title: 'Секс игрушки', slug: 'categories/sex-toys-porn-videos/' },
+        { title: 'Полнометражные порно фильмы', slug: 'categories/full-porn-movies/' },
+        { title: 'Групповое порно', slug: 'categories/group-porn-videos/' },
+        { title: 'Публичное порно', slug: 'categories/public-porn-videos/' },
+        { title: 'Порно молодых', slug: 'categories/teen-porn/' },
+        { title: 'Порно с переводом', slug: 'categories/porno-s-perevodom/' },
+        { title: 'Русское порно', slug: 'categories/russian-porn/' },
+        { title: 'Эротические фильмы', slug: 'categories/erotic-movies-full/' },
+        { title: 'Толстушки', slug: 'categories/tolstushki-porn/' },
+        { title: 'Домашнее порно видео', slug: 'categories/homemade-porn-videos/' },
+        { title: 'Порно Ужасы', slug: 'categories/horror/' },
+        { title: 'БДСМ', slug: 'categories/bdsm-porn-videos/' },
+        { title: 'Скрытая камера', slug: 'categories/hidden-cameras-porn-videos/' },
+        { title: 'Русские порно фильмы', slug: 'categories/russian-porn-movies/' },
+        { title: 'Секс машины', slug: 'categories/sex-mashines-porn-videos/' },
+        { title: 'Виртуальное порно VR 360', slug: 'categories/vr-porn-videos/' }
+      ],
+      buildUrl: function (params) {
+        var base = 'https://ru.huyamba.name';
+        var page = params.page || 1;
+        if (params.search) {
+          var q = encodeURIComponent(params.search);
+          var u = base + '/search/' + q + '/';
+          if (page > 1) {
+            u += '?mode=async&function=get_block&block_id=list_videos_videos_list_search_result&q=' + q +
+              '&category_ids=&sort_by=&from_videos=' + page + '&from_albums=' + page + '&_=' + Date.now();
+          }
+          return u;
+        }
+        if (params.cat) return base + '/' + params.cat + (page > 1 ? page + '/' : '');
+        var tail = params.sort === 'popular' ? '?by=video_viewed' : '';
+        return base + '/videos/' + (page > 1 ? page + '/' : '') + tail;
+      },
+      loadList: function (params, success, error) {
+        var url = this.buildUrl(params);
+        var hdr = /[?&]mode=async/.test(url) ? { 'X-Requested-With': 'XMLHttpRequest', 'Referer': 'https://ru.huyamba.name/search/' + encodeURIComponent(params.search) + '/' } : undefined;
+        var done = function (html) {
+          try {
+            wrapList(huyambaCards(html, 'https://ru.huyamba.name'), params, success, error);
+          } catch (e) {
+            error();
+          }
+        };
+        if (hdr) fetchText(url, done, error, hdr);
+        else fetchText(url, done, error);
+      },
+      getVideoUrl: function (element, success, error) {
+        var base = 'https://ru.huyamba.name';
+        fetchText(element.video, function (html) {
+          var qualityMap = kvsQualities(html, base);
+          var mainUrl = qualityDefault(qualityMap);
+          if (mainUrl) success(mainUrl, qualityMap, { headers: { 'Referer': base + '/' } });
+          else error('Ссылка на видео Huyamba не найдена');
+        }, function () {
+          error('Ошибка загрузки страницы');
+        });
+      }
+    },
+
+    slivach: {
+      name: 'Slivach',
+      baseUrl: 'https://liza.slivach2.xyz',
+      sorts: [
+        { title: 'Новое', value: 'latest' }
+      ],
+      categories: [
+        { title: 'Все', slug: '' },
+        { title: 'OnlyFans', slug: 'onlyfans/' },
+        { title: 'Блогерши', slug: 'blogershi/' },
+        { title: 'Вписки', slug: 'vpiski/' },
+        { title: 'ВК сливы', slug: 'vk-slivy/' },
+        { title: 'Домашние сливы', slug: 'domashnie-slivy/' },
+        { title: 'Записи приватов', slug: 'zapisi-privatov/' },
+        { title: 'Знаменитости', slug: 'znamenitosti/' },
+        { title: 'Инстаграм сливы', slug: 'instagram-slivy/' },
+        { title: 'Русское', slug: 'russkoe/' },
+        { title: 'Сливы с телефона', slug: 'slivy-s-telefona/' },
+        { title: 'Стримерши', slug: 'strimershi/' },
+        { title: 'Телеграм слив', slug: 'telegram-sliv/' },
+        { title: 'Тик Ток слив', slug: 'tiktok-sliv/' }
+      ],
+      buildUrl: function (params) {
+        if (params.search) {
+          return 'https://liza.slivach2.xyz/index.php?do=search&subaction=search&search_start=' + (params.page || 1) +
+            '&full_search=0&story=' + encodeURIComponent(params.search);
+        }
+        return dleBuildUrl('https://liza.slivach2.xyz', params, {});
+      },
+      loadList: function (params, success, error) {
+        fetchText(this.buildUrl(params), function (html) {
+          try {
+            wrapList(slivachCards(html, 'https://liza.slivach2.xyz'), params, success, error);
+          } catch (e) {
+            error();
+          }
+        }, error);
+      },
+      getVideoUrl: function (element, success, error) {
+        var BASE = 'https://liza.slivach2.xyz';
+        var direct = function (txt, base) {
+          var flat = String(txt || '').replace(/\\\//g, '/');
+          var map = {};
+          var pj = /Playerjs\s*\(\s*\{[\s\S]*?file\s*:\s*["']([^"']+)["']/.exec(flat);
+          if (pj) {
+            var pre = /\[([^\]]+)\]\s*(https?:[^,"'\s\[]+)/g, pm, pn = 0;
+            while ((pm = pre.exec(pj[1]))) { map[pm[1]] = pm[2]; pn++; }
+            if (!pn && /^(?:https?:)?\/\//.test(pj[1])) map[/\.m3u8/i.test(pj[1]) ? 'HLS' : 'MP4'] = absUrl(pj[1], base);
+            if (Object.keys(map).length) return map;
+          }
+          var re = /<source[^>]+src=["']([^"']+\.(?:mp4|m3u8)[^"']*)["'][^>]*>/gi, m, n = 0;
+          while ((m = re.exec(flat))) {
+            var tag = m[0];
+            var lb = /(?:label|title|res|size)=["']([^"']+)["']/i.exec(tag);
+            map[lb ? lb[1] : ('v' + (++n))] = absUrl(m[1], base);
+          }
+          if (!Object.keys(map).length) {
+            var vm = /<video[^>]+src=["']([^"']+)["']/i.exec(flat);
+            if (vm) map['MP4'] = absUrl(vm[1], base);
+          }
+          if (!Object.keys(map).length) {
+            var um = /(https?:\/\/[^"'\s<>\\]+\.(?:mp4|m3u8)(?:\?[^"'\s<>\\]*)?)/i.exec(flat);
+            if (um) map[/\.m3u8/i.test(um[1]) ? 'HLS' : 'MP4'] = um[1];
+          }
+          return map;
+        };
+        var finish = function (map, referer) {
+          var main = qualityDefault(map);
+          if (main) success(main, map, { headers: { 'Referer': referer } });
+          else error('Ссылка на видео Slivach не найдена');
+        };
+        fetchText(element.video, function (html) {
+          var map = direct(html, BASE);
+          if (Object.keys(map).length) { finish(map, BASE + '/'); return; }
+          var f = mdFindEmbed(html, BASE);
+          if (!f.embed) { error('Плеер Slivach не найден'); return; }
+          if (/mixdrop|mxdrop|mdbekjwqa|m1xdrop/i.test(f.embed)) {
+            mixdropResolve(f.embed, BASE + '/', success, error);
+            return;
+          }
+          fetchText(f.embed, function (ehtml) {
+            var em = direct(ehtml, f.embed);
+            if (Object.keys(em).length) finish(em, f.embed);
+            else error('Slivach: неподдерживаемый плеер');
+          }, function () {
+            error('Ошибка загрузки плеера');
+          }, { 'Referer': BASE + '/' });
         }, function () {
           error('Ошибка загрузки страницы');
         });
