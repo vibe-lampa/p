@@ -10208,280 +10208,77 @@
     Lampa.Storage.set('pisi_sources_config', config);
   }
 
-  var AutoCheck = (function () {
-    var TTL = 6 * 3600 * 1000;
-    var LIST_TRIES = 2;
-    var LIST_GUARD = 130000;
-    var VIDEO_GUARD = 70000;
-    var RETRY_DELAY = 5000;
-    var VIDEO_GAP = 700;
-    var CONCURRENCY = 5;
-    var running = false;
-    var progress = { running: false, done: 0, total: 0, finished: false };
-    var listeners = [];
+  var DeviceCheck = (function () {
+    // Источники, которые в MSX/браузере не играют (по результатам реальной проверки в MSX)
+    var BLOCK = {};
+    ('eporner xvideos redtube pornhub youporn xgroovy chaturbate archivebate showcamrips onscreens eporner_gay xxxi porno666 ' +
+     'pornone xvideos_gay wowxxx xvideos_trans rusoska trahkino whoreshub vtrahe ebasos xxxperevod xmovies slivach sxyprn')
+      .split(' ').forEach(function (k) { BLOCK[k] = 1; });
 
-    function emit() {
-      listeners.slice().forEach(function (fn) { try { fn(progress); } catch (e) { } });
-    }
-
-    function onProgress(fn) {
-      listeners.push(fn);
-      return function () {
-        var i = listeners.indexOf(fn);
-        if (i >= 0) listeners.splice(i, 1);
-      };
-    }
-
-    function offline() {
-      return typeof navigator !== 'undefined' && navigator.onLine === false;
-    }
-
-    function guard(ms, start, done) {
-      var fin = false, t = null;
-      function end(r) {
-        if (fin) return;
-        fin = true;
-        clearTimeout(t);
-        done(r);
-      }
-      t = setTimeout(function () { end({ ok: false, timeout: true }); }, ms);
-      try { start(end); } catch (e) { end({ ok: false }); }
-    }
-
-    function loadFirstPage(src, left, cb) {
-      guard(LIST_GUARD, function (end) {
-        src.loadList({ page: 1, search: '' }, function (json) {
-          var r = json && json.results;
-          end(r && r.length ? { ok: true, results: r } : { ok: false, empty: true });
-        }, function (e) { end({ ok: false, err: e }); });
-      }, function (res) {
-        if (res.ok || left <= 1) { cb(res); return; }
-        setTimeout(function () { loadFirstPage(src, left - 1, cb); }, RETRY_DELAY);
-      });
-    }
-
-    function pickSamples(list) {
-      var out = [], i;
-      for (i = 0; i < list.length && out.length < 3; i += 2) if (list[i]) out.push(list[i]);
-      if (out.length < 2 && list[1]) out.push(list[1]);
-      return out;
-    }
-
-    function pickUrl(url, qmap) {
-      if (preferMp4() && qmap && Object.keys(qmap).length) {
-        var mp4 = {}, has = false;
-        for (var k in qmap) {
-          if (!/\.m3u8/i.test(String(qmap[k]))) { mp4[k] = qmap[k]; has = true; }
-        }
-        if (has) return qualityDefault(mp4) || url;
-      }
-      return url;
-    }
-
-    function checkOne(src, el, cb) {
-      var settled = false, t = null, detail = '';
-      function fin(r) {
-        if (settled) return;
-        settled = true;
-        clearTimeout(t);
-        cb(r);
-      }
-      t = setTimeout(function () { detail = detail || ('общий таймаут ' + (VIDEO_GUARD / 1000) + 'с'); fin('bad'); }, VIDEO_GUARD);
-
-      function verify(url, qmap, extra) {
-        if (!url) { detail = 'пустая ссылка'; fin('bad'); return; }
-        url = pickUrl(String(url), qmap);
-        var hdrs = extra && extra.headers ? extra.headers : null;
-        var inner = usesInnerPlayer() || (extra && extra.inner) || /^blob:/i.test(url);
-        if (inner) {
-          webProbe(url, function (r, info) {
-            detail = info || '';
-            if (r === 'nohls') { detail = 'нет hls.js, проверка запросами'; probeHls(url, function (a) { fin(a ? 'ok' : 'bad'); }, hdrs, true); return; }
-            fin(r === 'ok' ? 'ok' : 'bad');
-          });
-          return;
-        }
-        var done = function (alive) { fin(alive ? 'ok' : 'bad'); };
-        if (/\.m3u8/i.test(url)) probeHls(url, done, hdrs, true);
-        else probeMedia(url, done, hdrs, true);
-      }
-
+    // может ли среда выставлять запретные заголовки (Referer/Origin/UA): обычный браузер - нет
+    function canSetHeaders() {
       try {
-        if (el.needParse && src.getVideoUrl) {
-          src.getVideoUrl(el, verify, function (e) { detail = 'getVideoUrl: ' + errText(e); fin('bad'); });
-        } else if (el.qualitys) {
-          verify(qualityDefault(el.qualitys), el.qualitys);
-        } else {
-          verify(el.video, {});
-        }
-      } catch (e) { detail = 'исключение: ' + e; fin('bad'); }
+        if (typeof window.AndroidJS !== 'undefined') return true;
+        if (typeof GM_xmlhttpRequest !== 'undefined') return true;
+        if (window.chrome && window.chrome.webRequest) return true;
+      } catch (e) { }
+      return false;
     }
 
-    function checkVideos(src, results, done) {
-      var samples = pickSamples(results), i = 0, pass = 0, fail = 0, total = samples.length, need = Math.ceil(total / 2);
-      if (!total) { done('bad', 0, 0); return; }
-      function next() {
-        if (pass >= need) { done('ok', pass, total); return; }
-        if (fail > total - need || i >= total) { done('bad', pass, total); return; }
-        checkOne(src, samples[i++], function (r) {
-          if (r === 'ok') pass++; else fail++;
-          setTimeout(next, VIDEO_GAP);
-        });
-      }
-      next();
-    }
-
-    function checkSource(key, cb) {
-      var src = Sources[key];
-      if (!src || !src.loadList) { cb({ key: key, ok: true }); return; }
-      loadFirstPage(src, LIST_TRIES, function (res) {
-        if (!res.ok) { cb({ key: key, ok: false, why: 'list' }); return; }
-        checkVideos(src, res.results, function (verdict, pass, total) {
-          if (verdict === 'bad') cb({ key: key, ok: false, why: 'cdn', pass: pass, total: total });
-          else cb({ key: key, ok: true, pass: pass, total: total });
-        });
-      });
-    }
-
-    function hostOf(key) {
-      var m = /^https?:\/\/([^\/]+)/i.exec(String((Sources[key] && Sources[key].baseUrl) || ''));
-      return m ? m[1].replace(/^www\./, '') : key;
-    }
-
-    function pool(tasks, limit, worker, done) {
-      var i = 0, active = 0, finished = 0, total = tasks.length;
-      if (!total) { done(); return; }
-      function next() {
-        while (active < limit && i < total) {
-          (function (t) {
-            active++;
-            worker(t, function () {
-              active--;
-              finished++;
-              if (finished === total) done(); else next();
-            });
-          })(tasks[i++]);
-        }
-      }
-      next();
+    // ограниченная среда: обычный браузер или MSX (страница во фрейме). Нативное ТВ-приложение/Android - полная
+    function isLimited() {
+      try {
+        var m = Lampa.Storage.get('pisi_device', '');
+        if (m === 'limited') return true;
+        if (m === 'full') return false;
+        if (typeof window.AndroidJS !== 'undefined' || Lampa.Platform.is('android')) return false;
+        if (location.protocol === 'file:') return false;
+        var inFrame = false;
+        try { inFrame = window.top !== window.self; } catch (e) { inFrame = true; }
+        var ref = '';
+        try { ref = String(document.referrer || '') + ' ' + String(navigator.userAgent || ''); } catch (e) { }
+        var msx = inFrame || /msx|media\s*station/i.test(ref) ||
+          typeof window.TVXHost !== 'undefined' || typeof window.TVXPluginTools !== 'undefined';
+        if (msx) return true;
+        return !!Lampa.Platform.is('browser') && !canSetHeaders();
+      } catch (e) { return false; }
     }
 
     function names(keys) {
       return keys.map(function (k) { return Sources[k] ? Sources[k].name : k; });
     }
 
-    function apply(keys, results, manual) {
-      var failed = [], alive = [];
-      keys.forEach(function (k) {
-        if (!results[k]) return;
-        if (results[k].ok) alive.push(k); else failed.push(k);
-      });
-
-      try { keys.forEach(function (k) { }); } catch (e) { }
-      var outage = offline() || (keys.length >= 3 && failed.length === keys.length && failed.every(function (k) { return results[k] && results[k].why === 'list'; }));
-      var cfg = getSourcesConfig(), off = [], on = [];
+    function run(manual) {
+      var can = !isLimited();
+      var cfg = getSourcesConfig(), off = [], on = [], changed = false;
 
       cfg.forEach(function (it) {
-        var r = results[it.key];
-        if (!r) return;
-        if (!r.ok && it.enabled && !outage) {
-          it.enabled = false; it.auto = true; it.forced = false; it.why = r.why || 'list';
-          off.push(it.key);
-        } else if (r.ok && !it.enabled && it.auto) {
-          it.enabled = true; it.auto = false; it.why = '';
-          on.push(it.key);
+        var need = !!BLOCK[it.key];
+        var want = it.enabled;
+        // авто-отключённые прошлыми сетевыми проверками считаем устаревшими и возвращаем
+        if (!it.enabled && it.auto && (can || it.why !== 'env')) want = true;
+        if (!can && need && !it.forced && want) want = false;
+
+        if (want !== it.enabled) {
+          it.enabled = want;
+          if (want) { it.auto = false; it.why = ''; on.push(it.key); }
+          else { it.auto = true; it.why = 'env'; off.push(it.key); }
+          changed = true;
+        } else if (!it.enabled && it.auto && !can && need && it.why !== 'env') {
+          it.why = 'env'; changed = true;
         }
       });
 
-      if (off.length || on.length) saveSourcesConfig(cfg);
-      if (!outage) Lampa.Storage.set('pisi_autocheck_ts', Date.now());
+      if (changed) saveSourcesConfig(cfg);
 
-      if (outage) {
-        if (manual) Lampa.Noty.show('Проверка прервана: похоже, нет сети или не работает ничего. Источники не тронуты');
-        return;
+      if (off.length) Lampa.Noty.show('MSX/браузер: отключено: ' + names(off).join(', ') + '. Вернуть: Настройки - Редактировать источники');
+      if (on.length) Lampa.Noty.show('Включено обратно: ' + names(on).join(', '));
+      if (manual && !off.length && !on.length) {
+        Lampa.Noty.show(can ? 'Режим: полный, ограничений нет' : 'Режим: MSX/браузер, нерабочие источники уже отключены');
       }
-      if (off.length) {
-        Lampa.Noty.show('Автопроверка: отключено ' + names(off).join(', ') + '. Вернуть: Настройки - Редактировать источники');
-      } else {
-        var still = failed.filter(function (k) { return off.indexOf(k) < 0; });
-        Lampa.Noty.show(still.length
-          ? 'Проверка завершена. Не работают (отключены): ' + names(still).join(', ')
-          : 'Проверка завершена: все источники работают');
-      }
-      if (manual) {
-        var unk = keys.filter(function (k) { return results[k] && results[k].ok && results[k].unknown; });
-        if (unk.length) Lampa.Noty.show('Не удалось подтвердить воспроизведение (оставлены включёнными): ' + names(unk).join(', '));
-      }
-      if (on.length) Lampa.Noty.show('Автопроверка: снова работают ' + names(on).join(', ') + ', включены обратно');
     }
 
-    function run(opts) {
-      opts = opts || {};
-      if (running) {
-        if (opts.manual) Lampa.Noty.show('Проверка источников уже идёт');
-        return;
-      }
-      if (offline()) {
-        if (opts.manual) Lampa.Noty.show('Нет сети: проверка отложена');
-        return;
-      }
-
-      var keys = [];
-      getSourcesConfig().forEach(function (it) {
-        if (it.enabled || it.auto) keys.push(it.key);
-      });
-      if (!keys.length) return;
-
-      var probeMeta = null, probeMetaOld = null;
-      try {
-        var rm = document.querySelector('meta[name="referrer"]');
-        if (rm) {
-          probeMetaOld = rm.getAttribute('content');
-          rm.setAttribute('content', 'no-referrer');
-          probeMeta = rm;
-        } else {
-          ensureNoReferrer();
-          probeMeta = document.querySelector('meta[name="referrer"]');
-          if (probeMeta) probeMeta.setAttribute('data-pisi-probe', '1');
-        }
-      } catch (e) { }
-
-      running = true;
-      progress = { running: true, done: 0, total: keys.length, finished: false };
-      emit();
-      Lampa.Noty.show((opts.manual ? 'Проверяю источники: ' : 'Автопроверка источников: ') + keys.length + '. Это займёт до пары минут');
-
-      var groups = {}, order = [], results = {};
-      keys.forEach(function (k) {
-        var h = hostOf(k);
-        if (!groups[h]) { groups[h] = []; order.push(h); }
-        groups[h].push(k);
-      });
-
-      pool(order, CONCURRENCY, function (h, next) {
-        var list = groups[h], i = 0;
-        (function one() {
-          if (i >= list.length) { next(); return; }
-          checkSource(list[i++], function (r) {
-            results[r.key] = r;
-            progress.done++;
-            emit();
-            setTimeout(one, VIDEO_GAP);
-          });
-        })();
-      }, function () {
-        running = false;
-        try {
-          if (probeMetaOld !== null && probeMeta) probeMeta.setAttribute('content', probeMetaOld);
-          else if (probeMeta && probeMeta.getAttribute('data-pisi-probe') === '1' && probeMeta.parentNode) probeMeta.parentNode.removeChild(probeMeta);
-        } catch (e) { }
-        progress = { running: false, done: keys.length, total: keys.length, finished: true };
-        emit();
-        try { apply(keys, results, opts.manual); } catch (e) { }
-      });
-    }
-
-    return { run: run, onProgress: onProgress, state: function () { return progress; } };
+    return { run: run, canSetHeaders: canSetHeaders };
   })();
 
   function ApiDirect() {
@@ -11311,7 +11108,7 @@
 
             var row = $('<div class="pisi-edit-row' + (item.enabled ? '' : ' is-disabled') + '"></div>');
             var ico = $('<div class="pisi-edit-ico">' + getSourceIcon(item.key) + '</div>');
-            var autoNote = function () { return item.auto ? ' - ' + (item.why === 'cdn' ? 'видео не воспроизводится' : 'не отвечает') : ''; };
+            var autoNote = function () { return item.auto ? ' - ' + (item.why === 'env' ? 'в MSX/браузере не играет' : item.why === 'cdn' ? 'видео не воспроизводится' : 'не отвечает') : ''; };
             var title = $('<div class="pisi-edit-title"></div>').text(src.name + autoNote());
             var actions = $('<div class="pisi-edit-actions"></div>');
             var upBtn = $('<div class="pisi-edit-btn selector">' + arrowUpSvg + '</div>');
@@ -11397,59 +11194,6 @@
         },
         onChange: function () {
           openSourcesEditor();
-        }
-      });
-
-      Lampa.SettingsApi.addParam({
-        component: 'pisi',
-        param: {
-          name: 'pisi_autocheck_run',
-          type: 'button'
-        },
-        field: {
-          name: 'Проверить источники сейчас',
-          description: 'Запустить проверку вручную и показать, что не отвечает'
-        },
-        onRender: function (item) {
-          var descEl = item.find('.settings-param__descr');
-          var idleDesc = descEl.text();
-          var hideTimer = null, seen = false;
-          if (item.data('pisiUnsub')) item.data('pisiUnsub')();
-
-          function paint(st) {
-            if (!document.body.contains(item[0])) {
-              if (seen && item.data('pisiUnsub')) item.data('pisiUnsub')();
-              return;
-            }
-            seen = true;
-            clearTimeout(hideTimer);
-            if (st.running) {
-              item.css({ opacity: 0.5, 'pointer-events': 'none' });
-              setParamValue(item, 'Проверено ' + st.done + ' из ' + st.total);
-              descEl.text('Идёт проверка, подождите…');
-            } else {
-              item.css({ opacity: '', 'pointer-events': '' });
-              descEl.text(idleDesc);
-              if (st.finished) {
-                setParamValue(item, 'Готово: ' + st.done + ' из ' + st.total);
-                hideTimer = setTimeout(function () { setParamValue(item, ''); }, 6000);
-              } else {
-                setParamValue(item, '');
-              }
-            }
-          }
-
-          item.data('pisiUnsub', AutoCheck.onProgress(paint));
-          var st = AutoCheck.state();
-          if (st.running) {
-            paint(st);
-            [60, 300, 1000].forEach(function (ms) {
-              setTimeout(function () { var cur = AutoCheck.state(); if (cur.running) paint(cur); }, ms);
-            });
-          }
-        },
-        onChange: function () {
-          AutoCheck.run({ manual: true });
         }
       });
 
@@ -11695,6 +11439,7 @@
       add();
       addFilter();
       addSettings();
+      try { DeviceCheck.run(false); } catch (e) { }
       setTimeout(function () { try { warmIcons(); } catch (e) { } }, 3000);
       try {
         Lampa.Storage.listener.follow('change', function (e) {
