@@ -10232,10 +10232,6 @@
       };
     }
 
-    function enabled() {
-      return Lampa.Storage.get('pisi_autocheck', true) !== false;
-    }
-
     function offline() {
       return typeof navigator !== 'undefined' && navigator.onLine === false;
     }
@@ -10485,23 +10481,7 @@
       });
     }
 
-    function start(tries) {
-      if (!enabled() || running) return;
-      if (offline() && tries < 20) { setTimeout(function () { start(tries + 1); }, 15000); return; }
-      run({});
-    }
-
-    function schedule() {
-      if (!enabled()) return;
-      setTimeout(function () { start(0); }, 5000);
-      setInterval(function () { start(0); }, TTL);
-    }
-
-    function kick() {
-      setTimeout(function () { start(0); }, 500);
-    }
-
-    return { run: run, schedule: schedule, kick: kick, enabled: enabled, onProgress: onProgress, state: function () { return progress; } };
+    return { run: run, onProgress: onProgress, state: function () { return progress; } };
   })();
 
   function ApiDirect() {
@@ -11423,19 +11403,6 @@
       Lampa.SettingsApi.addParam({
         component: 'pisi',
         param: {
-          name: 'pisi_autocheck',
-          type: 'trigger',
-          "default": true
-        },
-        field: {
-          name: 'Автопроверка источников',
-          description: 'При запуске проверяет, отдаёт ли сайт список и играет ли видео. Нерабочие источники отключаются сами, включить обратно можно вручную'
-        }
-      });
-
-      Lampa.SettingsApi.addParam({
-        component: 'pisi',
-        param: {
           name: 'pisi_autocheck_run',
           type: 'button'
         },
@@ -11728,12 +11695,10 @@
       add();
       addFilter();
       addSettings();
-      try { AutoCheck.schedule(); } catch (e) { }
       setTimeout(function () { try { warmIcons(); } catch (e) { } }, 3000);
       try {
         Lampa.Storage.listener.follow('change', function (e) {
           if (e && e.name === 'pisi_cols') Utils.refreshGrid();
-          if (e && e.name === 'pisi_autocheck' && AutoCheck.enabled()) AutoCheck.kick();
         });
       } catch (e) { }
     }
