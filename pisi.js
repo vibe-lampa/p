@@ -727,7 +727,12 @@
       m.poster = m.picture;
       m.img = m.picture;
       m.name = m.name || 'Без названия';
-      if (m.source === 'chaturbate' && m.video) m.name = m.video;
+      if (m.source === 'chaturbate' && m.video) {
+        m.name = m.video;
+        m.title = m.video;
+        if (m.original_title) m.original_title = m.video;
+        if (m.original_name) m.original_name = m.video;
+      }
     });
   }
 
