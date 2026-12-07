@@ -2328,6 +2328,25 @@
     function p(n) { return n < 10 ? '0' + n : String(n); }
     return h ? h + ':' + p(mi) + ':' + p(se) : mi + ':' + p(se);
   }
+  function hqFrames(html) {
+    var out = [], re = /<iframe[^>]+?(?:data-src|src)\s*=\s*["']([^"']+)["']/gi, m;
+    while ((m = re.exec(html))) {
+      var u = m[1].replace(/&amp;/g, '&');
+      if (/adtng|mnaspm|mayzaent|zline0|greentrafsa|googletagmanager|doubleclick|smartpop/i.test(u)) continue;
+      if (u.indexOf('//') === 0) u = 'https:' + u;
+      if (/^https?:\/\//i.test(u)) out.push(u);
+    }
+    return out;
+  }
+  function hqFindFrame(html) {
+    var list = hqFrames(html), i;
+    for (i = 0; i < list.length; i++) if (/\/(?:video|embed|player|e)\//i.test(list[i])) return list[i];
+    return list[0] || '';
+  }
+  function hqFrameInfo(html) {
+    var all = (html.match(/<iframe/gi) || []).length, ok = hqFrames(html).map(function (u) { return u.replace(/^https?:\/\//, '').slice(0, 40); });
+    return all + '/' + (ok.join(', ') || '-');
+  }
   function hqStreams(frame) {
     var map = {}, m, re = /src=\\?"([^"]+?)\\?"\s+title=\\?"([^"]+?)\\?"/g;
     function put(title, url) {
@@ -7879,15 +7898,19 @@
       getVideoUrl: function (element, success, error) {
         var base = 'https://m.hqporner.com';
         fetchText(element.video, function (html) {
-          var fm = /<iframe[^>]+src="(?:https?:)?\/\/([^\/"]+\/video\/[^\/"]+\/)"/i.exec(html);
-          if (!fm) { error('Плеер HQPorner не найден'); return; }
-          var frameUrl = 'https://' + fm[1];
-          var frameHost = 'https://' + fm[1].split('/')[0] + '/';
+          var frameUrl = hqFindFrame(html);
+          if (!frameUrl) {
+            var direct = hqStreams(html), dmain = qualityDefault(direct);
+            if (dmain) { success(dmain, direct, { headers: { 'Referer': base + '/' } }); return; }
+            error('Плеер HQPorner не найден (страница ' + html.length + ' б, iframe: ' + hqFrameInfo(html) + ')');
+            return;
+          }
+          var frameHost = 'https://' + frameUrl.replace(/^https?:\/\//, '').split('/')[0] + '/';
           fetchText(frameUrl, function (frame) {
             var map = hqStreams(frame);
             var main = qualityDefault(map);
             if (main) success(main, map, { headers: { 'Referer': frameHost } });
-            else error('Ссылка на видео HQPorner не найдена');
+            else error('Ссылка на видео HQPorner не найдена (плеер ' + frame.length + ' б)');
           }, function () {
             error('Ошибка загрузки плеера');
           }, { 'Referer': base + '/' });
