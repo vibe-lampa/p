@@ -264,6 +264,47 @@
 })(typeof window !== 'undefined' ? window : this);
 (function (g) {
   var R = g.PisiRelated;
+
+  function cards(html, base) {
+    var rows = html.split('<div class="img-container">'), out = [];
+    for (var i = 1; i < rows.length; i++) {
+      var row = rows[i];
+      var m = /href="(\/hdporn\/[^"]+)"[^>]*><img src="([^"]+)"[^>]*alt="([^"]*)"/.exec(row);
+      if (!m) continue;
+      var t = /fa-clock-o"[^>]*><\/i>\s*(?:(\d+)\s*h)?\s*(\d+)\s*m\s*(\d+)\s*s/.exec(row), time = '';
+      if (t) {
+        var h = parseInt(t[1] || 0, 10), mi = t[2], se = parseInt(t[3], 10);
+        time = (h ? h + ':' + (mi.length < 2 ? '0' + mi : mi) : mi) + ':' + (se < 10 ? '0' + se : se);
+      }
+      out.push(R.card('hqporner', {
+        name: R.decode(m[3]) || 'Видео', video: base + m[1], picture: R.abs(m[2], base), time: time
+      }));
+    }
+    return out;
+  }
+
+  function performers(html, pageUrl) {
+    var out = [], a = html.indexOf('class="pornstars"');
+    if (a < 0) return out;
+    var b = html.indexOf('</div>', a), block = html.substring(a, b > -1 ? b : html.length);
+    var re = /<a[^>]+href="\/(actress\/[^"\/?#]+)"[^>]*>([\s\S]*?)<\/a>/gi, m;
+    while ((m = re.exec(block))) {
+      var name = R.decode(m[2].replace(/<[^>]+>/g, ''));
+      if (name && name.length < 60) out.push({ name: name, uri: m[1] });
+    }
+    return out;
+  }
+
+  function performerUrl(uri, page, pageUrl) {
+    return R.host(pageUrl) + '/' + uri + (page > 1 ? '/' + page : '');
+  }
+
+  function performerList(text, url) { return cards(text, R.host(url)); }
+
+  R.register(['hqporner'], { performers: performers, performerUrl: performerUrl, performerList: performerList });
+})(typeof window !== 'undefined' ? window : this);
+(function (g) {
+  var R = g.PisiRelated;
   function initials(html) {
     var i = html.indexOf('window.initials=');
     if (i < 0) return null;
@@ -1943,6 +1984,10 @@
     var R = window.PisiRelated;
     return !!(R && card_data && card_data.source && R.has(card_data.source) && /^https?:\/\//i.test(card_data.video || ''));
   }
+  function similarSupported(card_data) {
+    var R = window.PisiRelated;
+    return relatedSupported(card_data) && typeof R.mods[card_data.source].related === 'function';
+  }
   function loadPerformers(card_data, cb) {
     if (!relatedSupported(card_data)) { cb([]); return; }
     var url = card_data.video;
@@ -1976,7 +2021,7 @@
   }
   function relatedMenuBlocks(card_data, performers, loaderItem) {
     var items = [];
-    if (relatedSupported(card_data)) {
+    if (similarSupported(card_data)) {
       items.push({ title: 'Похожее', separator: true });
       items.push({ title: 'Похожие видео', onSelect: function () { openSimilar(card_data); } });
     }
@@ -2271,6 +2316,49 @@
     }
     var path = params.cat ? params.cat + '/' : (params.sort && sortMap[params.sort] ? sortMap[params.sort] + '/' : '');
     return base + '/' + path + (page > 1 ? 'page/' + page + '/' : '');
+  }
+  function hqDecode(s) {
+    return String(s == null ? '' : s).replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'")
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '');
+  }
+  function hqTime(s) {
+    var m = /(?:(\d+)\s*h)?\s*(?:(\d+)\s*m)?\s*(?:(\d+)\s*s)?/i.exec(String(s || ''));
+    if (!m || (!m[1] && !m[2] && !m[3])) return hqDecode(s);
+    var h = parseInt(m[1] || 0, 10), mi = parseInt(m[2] || 0, 10), se = parseInt(m[3] || 0, 10);
+    function p(n) { return n < 10 ? '0' + n : String(n); }
+    return h ? h + ':' + p(mi) + ':' + p(se) : mi + ':' + p(se);
+  }
+  function hqStreams(frame) {
+    var map = {}, m, re = /src=\\?"([^"]+?)\\?"\s+title=\\?"([^"]+?)\\?"/g;
+    function put(title, url) {
+      title = String(title).replace(/\\/g, '');
+      if (/default/i.test(title)) return;
+      if (/^\d+$/.test(title)) title += 'p';
+      url = String(url).replace(/\\/g, '');
+      if (url.indexOf('//') === 0) url = 'https:' + url;
+      if (/^https?:\/\//i.test(url) && !map[title]) map[title] = url;
+    }
+    while ((m = re.exec(frame))) put(m[2], m[1]);
+    if (!Object.keys(map).length) {
+      var g = /replaceAll\(\\?"([^"\\]+)\\?",\s*([A-Za-z_$][\w$]*)\s*\+\s*\\?"pubs\/\\?"\s*\+\s*([A-Za-z_$][\w$]*)/.exec(frame);
+      if (g) {
+        var cdn = new RegExp(g[2].replace(/\$/g, '\\$') + '\\s*=\\s*\\\\?"([^"\\\\]+)').exec(frame);
+        var hash = new RegExp(g[3].replace(/\$/g, '\\$') + '\\s*=\\s*\\\\?"([^"\\\\]+)').exec(frame);
+        if (cdn && hash) {
+          var re2 = /src=\\?"([^"]+?[0-9]+\.mp4)\\?"\s+title=\\?"([^"]+?)\\?"/g;
+          while ((m = re2.exec(frame))) {
+            put(m[2], String(m[1]).split(g[1]).join('https:' + cdn[1] + 'pubs/' + hash[1] + '/'));
+          }
+        }
+      }
+    }
+    if (!Object.keys(map).length) {
+      var re3 = /((?:https?:)?\/\/[^"'\s\\]+?\/(\d{3,4})\.mp4)/g;
+      while ((m = re3.exec(frame))) put(m[2], m[1]);
+    }
+    var keys = Object.keys(map).sort(function (a, b) { return parseInt(b, 10) - parseInt(a, 10); }), out = {};
+    keys.forEach(function (k) { out[k] = map[k]; });
+    return out;
   }
   function wrapList(list, params, success, error) {
     if (list.length) {
@@ -7673,6 +7761,142 @@
         run(0);
       }
     },
+    hqporner: {
+      name: 'HQPorner',
+      baseUrl: 'https://m.hqporner.com',
+      sorts: [
+        { title: 'Новое', value: 'new' },
+        { title: 'Топ недели', value: 'week' },
+        { title: 'Топ месяца', value: 'month' }
+      ],
+      categories: [
+        { title: 'Все', slug: '' },
+        { title: '1080p Porn', slug: '1080p-porn' },
+        { title: 'Anal', slug: 'anal-sex-hd' },
+        { title: '4k Porn', slug: '4k-porn' },
+        { title: 'Milf', slug: 'milf' },
+        { title: 'Lesbian', slug: 'lesbian' },
+        { title: 'Creampie', slug: 'creampie' },
+        { title: '60fps', slug: '60fps-porn' },
+        { title: 'Big Tits', slug: 'big-tits' },
+        { title: 'Teen Porn', slug: 'teen-porn' },
+        { title: 'Pov', slug: 'pov' },
+        { title: 'Threesome', slug: 'threesome' },
+        { title: 'Asian', slug: 'asian' },
+        { title: 'Old And Young', slug: 'old-and-young' },
+        { title: 'Ebony', slug: 'ebony' },
+        { title: 'Big Ass', slug: 'big-ass' },
+        { title: 'Interracial', slug: 'interracial' },
+        { title: 'Mature', slug: 'mature' },
+        { title: 'Squirt', slug: 'squirt' },
+        { title: 'Casting', slug: 'casting' },
+        { title: 'Amateur', slug: 'amateur' },
+        { title: 'Sex Massage', slug: 'porn-massage' },
+        { title: 'Gangbang', slug: 'gangbang' },
+        { title: 'Stockings', slug: 'stockings' },
+        { title: 'Big Dick', slug: 'big-dick' },
+        { title: 'Latina', slug: 'latina' },
+        { title: 'Babe', slug: 'babe' },
+        { title: 'Group Sex', slug: 'group-sex' },
+        { title: 'Russian', slug: 'russian' },
+        { title: 'Masturbation', slug: 'masturbation' },
+        { title: 'Hairy Pussy', slug: 'hairy-pussy' },
+        { title: 'Uniforms', slug: 'uniforms' },
+        { title: 'Shemale', slug: 'shemale' },
+        { title: 'Blonde', slug: 'blonde' },
+        { title: 'Orgasm', slug: 'orgasm' },
+        { title: 'Pickup', slug: 'pickup' },
+        { title: 'Bdsm', slug: 'bdsm' },
+        { title: 'Sex Party', slug: 'sex-parties' },
+        { title: 'Public', slug: 'public' },
+        { title: 'Japanese', slug: 'japanese-girls-porn' },
+        { title: 'Redhead', slug: 'redhead' },
+        { title: 'Orgy', slug: 'orgy' },
+        { title: 'Fetish', slug: 'fetish' },
+        { title: 'Blowjob', slug: 'blowjob' },
+        { title: 'Small Tits', slug: 'small-tits' },
+        { title: 'Brunette', slug: 'brunette' },
+        { title: 'Undressing', slug: 'undressing' },
+        { title: 'Cumshot', slug: 'cumshot' },
+        { title: 'Outdoor', slug: 'outdoor' },
+        { title: 'Deepthroat', slug: 'deepthroat' },
+        { title: 'Bondage', slug: 'bondage' },
+        { title: 'Shaved Pussy', slug: 'shaved-pussy' },
+        { title: 'Bisexual', slug: 'bisexual' },
+        { title: 'Hentai', slug: 'hentai' },
+        { title: 'Handjob', slug: 'handjob' },
+        { title: 'Pussy Licking', slug: 'pussy-licking' },
+        { title: 'Fisting', slug: 'fisting' },
+        { title: 'Moaning', slug: 'moaning' },
+        { title: 'Vintage', slug: 'vintage' },
+        { title: 'Tattooed', slug: 'tattooed' },
+        { title: 'Beach', slug: 'beach-porn' },
+        { title: 'Vibrator', slug: 'vibrator' },
+        { title: 'Fingering', slug: 'fingering' },
+        { title: 'Squeezing Tits', slug: 'squeezing-tits' },
+        { title: 'Long Hair', slug: 'long-hair' }
+      ],
+      buildUrl: function (params) {
+        var base = 'https://m.hqporner.com';
+        var page = params.page || 1;
+        if (params.search) return base + '/?q=' + encodeURIComponent(params.search) + (page > 1 ? '&p=' + page : '');
+        if (params.cat) return base + '/category/' + params.cat + (page > 1 ? '/' + page : '');
+        if (params.sort === 'week' || params.sort === 'month') return base + '/top/' + params.sort + (page > 1 ? '/' + page : '');
+        return page > 1 ? base + '/hdporn/' + page : base + '/';
+      },
+      parseList: function (html) {
+        var base = 'https://m.hqporner.com';
+        var rows = html.split('<div class="img-container">');
+        var list = [], seen = {};
+        for (var i = 1; i < rows.length; i++) {
+          var row = rows[i];
+          var m = /href="(\/hdporn\/[^"]+)"[^>]*><img src="([^"]+)"[^>]*alt="([^"]*)"/.exec(row);
+          if (!m || seen[m[1]]) continue;
+          seen[m[1]] = true;
+          var t = /fa-clock-o"[^>]*><\/i>\s*([^<]+)</.exec(row);
+          list.push({
+            name: hqDecode(m[3]) || 'Видео',
+            picture: absUrl(m[2], base),
+            video: base + m[1],
+            time: t ? hqTime(t[1]) : '',
+            needParse: true,
+            source: 'hqporner',
+            bookmark: {}
+          });
+        }
+        return list;
+      },
+      loadList: function (params, success, error) {
+        var self = this;
+        fetchText(this.buildUrl(params), function (html) {
+          try {
+            wrapList(self.parseList(html), params, success, error);
+          } catch (e) {
+            error();
+          }
+        }, error);
+      },
+      getVideoUrl: function (element, success, error) {
+        var base = 'https://m.hqporner.com';
+        fetchText(element.video, function (html) {
+          var fm = /<iframe[^>]+src="(?:https?:)?\/\/([^\/"]+\/video\/[^\/"]+\/)"/i.exec(html);
+          if (!fm) { error('Плеер HQPorner не найден'); return; }
+          var frameUrl = 'https://' + fm[1];
+          var frameHost = 'https://' + fm[1].split('/')[0] + '/';
+          fetchText(frameUrl, function (frame) {
+            var map = hqStreams(frame);
+            var main = qualityDefault(map);
+            if (main) success(main, map, { headers: { 'Referer': frameHost } });
+            else error('Ссылка на видео HQPorner не найдена');
+          }, function () {
+            error('Ошибка загрузки плеера');
+          }, { 'Referer': base + '/' });
+        }, function () {
+          error('Ошибка загрузки страницы');
+        });
+      }
+    },
+
     ebalovo: {
       name: 'Ebalovo',
       baseUrl: 'https://mod.ebalovo.click',
