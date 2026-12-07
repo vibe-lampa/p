@@ -1,11 +1,653 @@
 (function () {
   'use strict';
-
+(function (g) {
+  var R = g.PisiRelated = g.PisiRelated || {};
+  R.mods = R.mods || {};
+  R.fetchText = R.fetchText || null;
+  R.register = function (keys, mod) {
+    for (var i = 0; i < keys.length; i++) R.mods[keys[i]] = mod;
+  };
+  R.abs = function (u, base) {
+    u = String(u || '').replace(/&amp;/g, '&');
+    if (!u) return '';
+    if (/^https?:\/\//i.test(u)) return u;
+    if (u.indexOf('//') === 0) return 'https:' + u;
+    var m = /^(https?:\/\/[^\/]+)/i.exec(base || '');
+    if (u.charAt(0) === '/' && m) return m[1] + u;
+    if (m) return m[1] + '/' + u;
+    return u;
+  };
+  R.host = function (url) {
+    var m = /^(https?:\/\/[^\/]+)/i.exec(url || '');
+    return m ? m[1] : '';
+  };
+  R.decode = function (s) {
+    return String(s == null ? '' : s).replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'")
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '');
+  };
+  R.rx = function (s, re, idx) {
+    var m = re.exec(s || '');
+    return m ? (m[idx || 1] || '') : '';
+  };
+  R.doc = function (html) {
+    return new DOMParser().parseFromString(html, 'text/html');
+  };
+  R.xp = function (doc, expr, ctx) {
+    var out = [];
+    try {
+      var snap = doc.evaluate(expr, ctx || doc, null, 7, null);
+      for (var i = 0; i < snap.snapshotLength; i++) out.push(snap.snapshotItem(i));
+    } catch (e) {}
+    return out;
+  };
+  R.scope = function (html, endMarkers) {
+    html = String(html || '');
+    var s = html.search(/<h1[\s>]/i);
+    if (s < 0) s = 0;
+    var e = html.length;
+    for (var i = 0; i < (endMarkers || []).length; i++) {
+      var k = html.indexOf(endMarkers[i], s);
+      if (k > -1 && k < e) e = k;
+    }
+    return html.substring(s, e);
+  };
+  R.uniq = function (list, keyFn) {
+    var seen = {}, out = [];
+    for (var i = 0; i < list.length; i++) {
+      var k = keyFn(list[i]);
+      if (!k || seen[k]) continue;
+      seen[k] = 1;
+      out.push(list[i]);
+    }
+    return out;
+  };
+  R.card = function (source, o) {
+    return {
+      name: o.name, picture: o.picture || '', video: o.video, time: o.time || '',
+      preview: o.preview || '', quality: o.quality || '',
+      needParse: true, source: source, bookmark: {},
+      performer: o.model || null
+    };
+  };
+  function mod(key) {
+    var m = R.mods[key];
+    if (!m) throw new Error('PisiRelated: нет модуля для ' + key);
+    return m;
+  }
+  function get(url, ok, err) {
+    if (!R.fetchText) return err && err('PisiRelated.fetchText не задан');
+    R.fetchText(url, ok, err || function () {});
+  }
+  R.has = function (key) { return !!R.mods[key]; };
+  R.related = function (key, pageUrl, ok, err) {
+    get(pageUrl, function (html) {
+      try { ok(mod(key).related(html, pageUrl) || []); } catch (e) { err && err(String(e)); }
+    }, err);
+  };
+  R.performers = function (key, pageUrl, ok, err) {
+    get(pageUrl, function (html) {
+      try {
+        var m = mod(key);
+        ok(R.uniq(m.performers ? (m.performers(html, pageUrl) || []) : [], function (p) { return p.uri; }));
+      } catch (e) { err && err(String(e)); }
+    }, err);
+  };
+  R.performerVideos = function (key, performerUri, page, pageUrl, ok, err) {
+    var m = mod(key), url = m.performerUrl(performerUri, page || 1, pageUrl);
+    get(url, function (text) {
+      try { ok((m.performerList || m.related).call(m, text, url) || []); } catch (e) { err && err(String(e)); }
+    }, err);
+  };
+})(typeof window !== 'undefined' ? window : this);
+(function (g) {
+  var R = g.PisiRelated;
+  function bad(v) { return v === undefined || v === null || v === false || v === '' || /^false/i.test(String(v)); }
+  function fromJson(arr, source, base) {
+    var out = [];
+    for (var i = 0; i < arr.length; i++) {
+      var r = arr[i];
+      if (!r || !r.tf || !r.u) continue;
+      var model = null;
+      if (!bad(r.p) && !bad(r.pn)) model = { name: R.decode(r.pn), uri: (r.ch === true ? 'channels/' : 'pornstars/') + r.p };
+      out.push(R.card(source, {
+        name: R.decode(r.tf), picture: r.i, preview: r.ipu, time: r.d,
+        video: R.abs(r.u, base), model: model
+      }));
+    }
+    return out;
+  }
+  function related(html, pageUrl) {
+    var raw = R.rx(html, /video_related\s*=\s*(\[[\s\S]*?\])\s*;/);
+    if (!raw) return [];
+    var arr;
+    try { arr = JSON.parse(raw.replace(/,\s*([\]}])/g, '$1')); } catch (e) { return []; }
+    return fromJson(arr, 'xvideos', R.host(pageUrl));
+  }
+  function performers(html, pageUrl) {
+    var out = [], re = /<a[^>]+href="\/((?:pornstars|models|pornstar-channels)\/[^"?#]+)"[^>]*>([\s\S]*?)<\/a>/gi, m;
+    var t = html.indexOf('video-tags-list');
+    if (t < 0) return out;
+    var te = html.indexOf('</ul>', t);
+    html = html.substring(t, te > -1 ? te : html.length);
+    while ((m = re.exec(html))) {
+      var name = R.decode(R.rx(m[2], /<span class="name">([^<]+)</) || m[2].replace(/<[^>]+>/g, ''));
+      if (!name || name.length > 60) continue;
+      var uri = m[1].replace(/^pornstar-channels\//, 'pornstars/').replace(/^models\//, 'pornstars/');
+      out.push({ name: name, uri: uri });
+    }
+    return out;
+  }
+  function performerUrl(uri, page, pageUrl) {
+    var host = R.host(pageUrl), suffix = '';
+    if (/xvideos\.com/.test(host) === false && /gay/.test(pageUrl)) suffix = '/gay';
+    return host + '/' + uri + '/videos/new/' + Math.max(0, (page || 1) - 1) + suffix;
+  }
+  function performerList(text, url) {
+    var j;
+    try { j = JSON.parse(text); } catch (e) { return []; }
+    return fromJson(j.videos || [], 'xvideos', R.host(url));
+  }
+  R.register(['xvideos', 'xvideos_gay', 'xvideos_trans'], {
+    related: related, performers: performers, performerUrl: performerUrl, performerList: performerList
+  });
+})(typeof window !== 'undefined' ? window : this);
+(function (g) {
+  var R = g.PisiRelated;
+  function related(html, pageUrl) {
+    var base = R.host(pageUrl), region = '';
+    if (html.indexOf('id="relateddiv"') > -1) region = html.split('id="relateddiv"')[1];
+    else if (html.indexOf('id="vidresults"') > -1) region = html.split('id="vidresults"')[1];
+    else if (html.indexOf('class="toptopbelinset"') > -1) region = html.split('class="toptopbelinset"')[1];
+    else if (html.indexOf('class="relatedtext"') > -1) region = html.split('class="relatedtext"')[1];
+    if (!region) return [];
+    var rows = region.split(/<div class="mb( hdy)?"/), out = [];
+    for (var i = 1; i < rows.length; i++) {
+      var row = rows[i];
+      var m = /<p class="mbtit"><a href="\/([^"]+)">([^<]+)<\/a>/.exec(row);
+      if (!m) continue;
+      var img = R.rx(row, / data-src="([^"]+)"/) || R.rx(row, /<img src="([^"]+)"/);
+      var id = R.rx(row, /data-id="([^"]+)"/);
+      out.push(R.card('eporner', {
+        name: R.decode(m[2]), video: base + '/' + m[1], picture: img,
+        preview: id && img ? img.replace(/\/[^\/]+$/, '') + '/' + id + '-preview.webm' : '',
+        time: R.decode(R.rx(row, /<span class="mbtim"[^>]*>([^<]+)<\/span>/)),
+        quality: R.decode(R.rx(row, /<div class="mvhdico"[^>]*><span>([^"<]+)/))
+      }));
+    }
+    return out;
+  }
+  function performers(html, pageUrl) {
+    var out = [], m, re = /<a[^>]+href="\/(pornstar\/[^"\/]+)\/?"[^>]*>([\s\S]*?)<\/a>/gi;
+    var blocks = html.match(/<li[^>]+class="[^"]*vit-pornstar[^"]*"[\s\S]*?<\/li>/gi) || [];
+    var src = blocks.length ? blocks.join('\n') : R.scope(html, ['id="relateddiv"', 'id="vidresults"', 'class="relatedtext"', 'class="toptopbelinset"', '<footer']);
+    while ((m = re.exec(src))) {
+      var name = R.decode(m[2].replace(/<[^>]+>/g, ''));
+      if (name && name.length < 60 && !/^(pornstars?|all|more|show)\b/i.test(name)) out.push({ name: name, uri: m[1] });
+    }
+    return out;
+  }
+  function performerUrl(uri, page, pageUrl) {
+    return R.host(pageUrl) + '/' + uri + '/' + (page > 1 ? page + '/' : '');
+  }
+  R.register(['eporner', 'eporner_gay'], { related: related, performers: performers, performerUrl: performerUrl });
+})(typeof window !== 'undefined' ? window : this);
+(function (g) {
+  var R = g.PisiRelated;
+  function related(html, pageUrl) {
+    var base = R.host(pageUrl);
+    var c = html.indexOf('class="main-container"') > -1 ? html.split('class="main-container"')[1] : html;
+    var doc = R.doc(c), nodes = doc.querySelectorAll('div[data-testid="video-item"]'), out = [];
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i], a = n.querySelector('a[href][title]');
+      if (!a) continue;
+      var img = n.querySelector('img'), src = '';
+      if (img) {
+        src = img.getAttribute('src') || '';
+        if (src.indexOf('/w:') < 0) src = img.getAttribute('data-src') || src;
+      }
+      src = src.replace(/\/w:[0-9]00\//, '/w:300/').replace(/^http:/, 'https:');
+      var h = n.innerHTML, pv = n.getAttribute('data-preview') || R.rx(h, /data-preview="([^"]+)"/) || R.rx(h, /<source data-src="([^"]+)"/);
+      var t = n.querySelector('.video-item-length'), q = n.querySelector('.video-item-resolution');
+      out.push(R.card('spankbang', {
+        name: R.decode(a.getAttribute('title')), video: R.abs(a.getAttribute('href'), base), picture: src, preview: pv,
+        time: t ? R.decode(t.textContent) : '', quality: q ? R.decode(q.textContent) : ''
+      }));
+    }
+    return out;
+  }
+  function performers(html, pageUrl) {
+    var out = [], re = /<a[^>]+href="(\/[^"\/]+\/pornstar\/[^"\/]+\/?)"[^>]*>([\s\S]*?)<\/a>/gi, m;
+    html = R.scope(html, ['data-testid="video-item"', '<footer']);
+    while ((m = re.exec(html))) {
+      var name = R.decode(m[2].replace(/<[^>]+>/g, ''));
+      if (name && name.length < 60) out.push({ name: name, uri: m[1].replace(/\/?$/, '/') });
+    }
+    return out;
+  }
+  function performerUrl(uri, page, pageUrl) {
+    return R.host(pageUrl) + uri + (page > 1 ? page + '/' : '');
+  }
+  R.register(['spankbang'], { related: related, performers: performers, performerUrl: performerUrl });
+})(typeof window !== 'undefined' ? window : this);
+(function (g) {
+  var R = g.PisiRelated;
+  function related(html, pageUrl) {
+    var base = R.host(pageUrl), rows = html.split('<div class="item">'), out = [];
+    for (var i = 1; i < rows.length; i++) {
+      var row = rows[i];
+      if (row.indexOf('<div class="item-info">') < 0) continue;
+      var link = R.rx(row, /<a href="(?:https?:\/\/[^\/]+)?\/(video\/[^"]+)"/);
+      var title = R.rx(row, /<div class="item-title">([^<]+)<\/div>/);
+      if (!link || !title) continue;
+      var img = R.rx(row, / src="((?:[^"]+)\/[0-9]+\.jpg)"/, 1);
+      if (!img || img.indexOf('load.png') > -1) img = R.rx(row, /(?:data-srcset|data-src|srcset)="([^"]+\/[0-9]+\.jpg)"/);
+      out.push(R.card('ebalovo', {
+        name: R.decode(title), video: base + '/' + link, picture: R.abs(img, base),
+        time: R.decode(R.rx(row, / data-eb="([^;"]+);/))
+      }));
+    }
+    return out;
+  }
+  function performers(html, pageUrl) {
+    var out = [], re = /<a[^>]+href="(?:https?:\/\/[^\/]+)?\/(models?\/[^"\/]+)\/?"[^>]*>([\s\S]*?)<\/a>/gi, m;
+    html = R.scope(html, ['<div class="item">', '<footer']);
+    while ((m = re.exec(html))) {
+      var name = R.decode(m[2].replace(/<[^>]+>/g, ''));
+      if (name && name.length < 60) out.push({ name: name, uri: m[1] });
+    }
+    return out;
+  }
+  function performerUrl(uri, page, pageUrl) {
+    return R.host(pageUrl) + '/' + uri + '/' + (page > 1 ? page + '/' : '');
+  }
+  R.register(['ebalovo'], { related: related, performers: performers, performerUrl: performerUrl });
+})(typeof window !== 'undefined' ? window : this);
+(function (g) {
+  var R = g.PisiRelated;
+  function initials(html) {
+    var i = html.indexOf('window.initials=');
+    if (i < 0) return null;
+    var j = html.indexOf(';</script>', i);
+    if (j < 0) return null;
+    try { return JSON.parse(html.substring(i + 16, j)); } catch (e) { return null; }
+  }
+  function cards(root, base) {
+    var v = root && ((root.layoutPage && root.layoutPage.videoListProps && root.layoutPage.videoListProps.videoThumbProps) ||
+      (root.searchResult && root.searchResult.videoThumbProps) ||
+      (root.pagesCategoryComponent && root.pagesCategoryComponent.trendingVideoListProps && root.pagesCategoryComponent.trendingVideoListProps.videoThumbProps));
+    if (!v) return [];
+    var out = [];
+    for (var i = 0; i < v.length; i++) {
+      var x = v[i];
+      if (!x.title || !x.pageURL) continue;
+      var m = x.duration > 60 ? Math.floor(x.duration / 60) + 'm' : '';
+      out.push(R.card('xhamster', {
+        name: R.decode(x.title), video: R.abs(x.pageURL, base), picture: x.thumbURL,
+        preview: x.trailerURL || x.trailerFallbackUrl, time: m, quality: x.isUHD ? 'HD' : ''
+      }));
+    }
+    return out;
+  }
+  function related(html, pageUrl) { return cards(initials(html), R.host(pageUrl)); }
+  function performers(html, pageUrl) {
+    var root = initials(html), out = [], base = R.host(pageUrl);
+    (function walk(o, d) {
+      if (!o || typeof o !== 'object' || d > 8) return;
+      if (o.pageURL && o.name && /\/(pornstars|creators|channels)\//.test(o.pageURL) && !o.title) {
+        out.push({ name: R.decode(o.name), uri: R.abs(o.pageURL, base) });
+        return;
+      }
+      for (var k in o) if (o.hasOwnProperty(k)) walk(o[k], d + 1);
+    })(root && (root.videoEntity || root.videoPage || root), 0);
+    return out;
+  }
+  function performerUrl(uri, page) {
+    return uri.replace(/\/\d+$/, '') + (page > 1 ? '/' + page : '');
+  }
+  R.register(['xhamster'], { related: related, performers: performers, performerUrl: performerUrl });
+})(typeof window !== 'undefined' ? window : this);
+(function (g) {
+  var R = g.PisiRelated;
+  function cards(region, base) {
+    var key = region.indexOf('pcVideoListItem ') > -1 ? 'pcVideoListItem '
+      : region.indexOf('data-video-segment') > -1 ? 'data-video-segment'
+      : region.indexOf('<li data-id=') > -1 ? '<li data-id=' : '<li id=';
+    var rows = region.split(key), out = [];
+    for (var i = 1; i < rows.length; i++) {
+      var row = rows[i];
+      if (row.indexOf('brand__badge') > -1 || row.indexOf('private-vid-title') > -1) continue;
+      var vkey = R.rx(row, /[-_]vkey="([^"]+)"/) || R.rx(row, /viewkey=([^"&]+)"/);
+      if (!vkey) continue;
+      var title = R.rx(row, /href="\/[^"]+" title="([^"]+)"/) || R.rx(row, /class="videoTitle">([^<]+)</) || R.rx(row, /href="\/view_[^"]+" onclick=[^>]+>([^<]+)</);
+      var img = R.rx(row, /data-mediumthumb="(https?:\/\/[^"]+)"/) || R.rx(row, /<img(?: [^>]+)? src="([^"]+)"/);
+      if (!title || !img) continue;
+      var gm = /href="\/model\/([^"]+)"[^>]+>([^<]+)</.exec(row) || /href="\/(pornstar\/[^"]+)"[^>]+>([^<]+)</.exec(row);
+      var model = gm ? { name: R.decode(gm[2]), uri: /^pornstar\//.test(gm[1]) ? gm[1] : 'model/' + gm[1] } : null;
+      out.push(R.card('pornhub', {
+        name: R.decode(title), video: base + '/view_video.php?viewkey=' + vkey, picture: img,
+        preview: R.rx(row, /data-mediabook="(https?:\/\/[^"]+)"/) || R.rx(row, /data-webm="(https?:\/\/[^"]+)"/),
+        time: R.decode(R.rx(row, /<var class="duration">([^<]+)<\/var>/) || R.rx(row, /class="time">([^<]+)</) || R.rx(row, /class="videoDuration floatLeft">([^<]+)</)),
+        model: model
+      }));
+    }
+    return out;
+  }
+  function related(html, pageUrl) {
+    var a = html.indexOf('relatedVideosListing');
+    if (a < 0) return [];
+    var b = html.indexOf('loadMoreRelatedVideosCenter', a);
+    return cards(html.substring(a, b > 0 ? b : html.length), R.host(pageUrl));
+  }
+  function performers(html, pageUrl) {
+    var out = [], re = /<a[^>]+href="\/((?:model|pornstar)\/[^"\/?#]+)"[^>]*>([\s\S]*?)<\/a>/gi, m, seenBlock = html.indexOf('relatedVideosListing');
+    var head = seenBlock > 0 ? html.substring(0, seenBlock) : html;
+    while ((m = re.exec(head))) {
+      var name = R.decode(m[2].replace(/<[^>]+>/g, ''));
+      if (name && name.length < 60) out.push({ name: name, uri: m[1] });
+    }
+    return out;
+  }
+  function performerUrl(uri, page, pageUrl) {
+    return R.host(pageUrl) + '/' + uri + '/videos' + (page > 1 ? '?page=' + page : '');
+  }
+  function performerList(text, url) {
+    var a = text.indexOf('id="profileContent"'), region = a > -1 ? text.substring(a) : text;
+    return cards(region, R.host(url));
+  }
+  R.register(['pornhub'], { related: related, performers: performers, performerUrl: performerUrl, performerList: performerList });
+})(typeof window !== 'undefined' ? window : this);
+(function (g) {
+  var R = g.PisiRelated;
+  var CFG = {
+  "pornk": {
+    "parse": {
+      "nodes": "//a[contains(@class, 'preview')]",
+      "name": {
+        "node": ".//span[@class='preview-title']"
+      },
+      "href": {
+        "attribute": "href"
+      },
+      "img": {
+        "node": ".//img",
+        "attribute": "src"
+      },
+      "duration": {
+        "node": ".//span[@class='preview-duration']"
+      }
+    }
+  },
+  "porno365": {
+    "parse": {
+      "nodes": "//li[contains(@class, ' trailer')]",
+      "name": {
+        "node": ".//p"
+      },
+      "href": {
+        "node": ".//a[@class='image']",
+        "attribute": "href"
+      },
+      "img": {
+        "node": ".//img",
+        "attribute": "src"
+      },
+      "duration": {
+        "node": ".//span[@class='duration']"
+      }
+    }
+  },
+  "porno666": {
+    "parse": {
+      "nodes": "//div[@class='item trailer']",
+      "name": {
+        "node": ".//strong"
+      },
+      "href": {
+        "node": ".//a",
+        "attribute": "href"
+      },
+      "img": {
+        "node": ".//img",
+        "attribute": "data-original"
+      },
+      "duration": {
+        "node": ".//div[@class='duration']"
+      },
+      "preview": {
+        "node": ".//img",
+        "attribute": "data-preview"
+      }
+    }
+  },
+  "pornone": {
+    "parse": {
+      "nodes": "//a[@class='popbop vidLinkFX  videocard linkage']",
+      "name": {
+        "node": ".//div[@class='videotitle ']"
+      },
+      "href": {
+        "attribute": "href"
+      },
+      "img": {
+        "node": ".//img[contains(@class, 'lazy-loading')]",
+        "attribute": "data-src"
+      },
+      "duration": {
+        "node": ".//span[@class='durlabel']"
+      }
+    }
+  },
+  "ebasos": {
+    "parse": {
+      "nodes": "//div[@id='list_videos_common_videos_list_items']//div[contains(@class, 'item')]",
+      "name": {
+        "node": ".//span[contains(@class, 'title')]"
+      },
+      "href": {
+        "node": ".//a",
+        "attribute": "href"
+      },
+      "img": {
+        "node": ".//img[contains(@class,'thumb')]",
+        "attribute": "data-original"
+      },
+      "duration": {
+        "node": ".//div[contains(@class, 'duration')]"
+      }
+    }
+  },
+  "huyamba": {
+    "parse": {
+      "nodes": "//div[contains(@class, 'item thumb')]",
+      "name": {
+        "node": ".//div[@class='title']"
+      },
+      "href": {
+        "node": ".//a",
+        "attribute": "href"
+      },
+      "img": {
+        "node": ".//img",
+        "attribute": "data-webp"
+      },
+      "duration": {
+        "node": ".//div[@class='box']"
+      },
+      "preview": {
+        "node": ".//img",
+        "attribute": "data-preview"
+      }
+    }
+  },
+  "xxxperevod": {
+    "parse": {
+      "nodes": "//div[contains(@class, 'item')]",
+      "name": {
+        "node": ".//strong"
+      },
+      "href": {
+        "node": ".//a",
+        "attribute": "href"
+      },
+      "img": {
+        "node": ".//img",
+        "attribute": "data-original"
+      },
+      "duration": {
+        "node": ".//div[@class='duration']"
+      },
+      "preview": {
+        "node": ".//img",
+        "attribute": "data-preview"
+      }
+    }
+  },
+  "youjizz": {
+    "parse": {
+      "nodes": "//div[@class='video-thumb']",
+      "name": {
+        "node": ".//div[@class='video-title']//a"
+      },
+      "href": {
+        "node": ".//a[contains(@class, 'frame video')]",
+        "attribute": "href"
+      },
+      "img": {
+        "node": ".//img",
+        "attribute": "data-original"
+      },
+      "duration": {
+        "node": ".//span[@class='time']"
+      },
+      "preview": {
+        "node": ".//a",
+        "attribute": "data-clip"
+      }
+    }
+  },
+  "lenporno": {
+    "parse": {
+      "nodes": "//div[@class='innercont']",
+      "name": {
+        "node": ".//a[@class='preview_link']"
+      },
+      "href": {
+        "node": ".//a[@class='preview_link']",
+        "attribute": "href"
+      },
+      "img": {
+        "node": ".//img",
+        "attribute": "src"
+      },
+      "duration": {
+        "node": ".//div[@class='duration']"
+      }
+    }
+  },
+  "vtrahe": {
+    "parse": {
+      "nodes": "//div[@class='innercont']",
+      "name": {
+        "node": ".//div[@class='preview_title']//a"
+      },
+      "href": {
+        "node": ".//a",
+        "attribute": "href"
+      },
+      "img": {
+        "node": ".//img",
+        "attribute": "src"
+      },
+      "duration": {
+        "node": ".//div[@class='dlit']"
+      }
+    }
+  },
+  "trahkino": {
+    "parse": {
+      "nodes": "//div[@class='item ']",
+      "name": {
+        "node": ".//strong"
+      },
+      "href": {
+        "node": ".//a",
+        "attribute": "href"
+      },
+      "img": {
+        "node": ".//img",
+        "attribute": "data-webp"
+      },
+      "duration": {
+        "node": ".//div[@class='duration']"
+      },
+      "preview": {
+        "node": ".//img",
+        "attribute": "data-preview"
+      }
+    }
+  },
+  "rusvideos": {
+    "parse": {
+      "nodes": "//div[@class='thumb wide']",
+      "name": {
+        "node": ".//div[@class='thumb-title']"
+      },
+      "href": {
+        "node": ".//a",
+        "attribute": "href"
+      },
+      "img": {
+        "node": ".//img",
+        "attributes": [
+          "data-original",
+          "src"
+        ]
+      },
+      "duration": {
+        "node": ".//span[@class='ttime']"
+      },
+      "preview": {
+        "node": ".//img",
+        "attribute": "data-video"
+      }
+    }
+  }
+};
+  function nodeVal(doc, ctx, spec) {
+    if (!spec) return '';
+    var el = ctx;
+    if (spec.node) { var r = R.xp(doc, spec.node, ctx); el = r[0]; if (!el) return ''; }
+    var attrs = spec.attributes || (spec.attribute ? [spec.attribute] : null);
+    if (attrs) {
+      for (var i = 0; i < attrs.length; i++) { var v = el.getAttribute && el.getAttribute(attrs[i]); if (v) return v; }
+      return '';
+    }
+    return el.textContent || '';
+  }
+  function make(key) {
+    return {
+      related: function (html, pageUrl) {
+        var p = CFG[key].parse, base = R.host(pageUrl), doc = R.doc(html), nodes = R.xp(doc, p.nodes), out = [];
+        for (var i = 0; i < nodes.length; i++) {
+          var n = nodes[i], name = R.decode(nodeVal(doc, n, p.name)), href = nodeVal(doc, n, p.href);
+          if (!name || !href) continue;
+          out.push(R.card(key, {
+            name: name, video: R.abs(href, pageUrl), picture: R.abs(nodeVal(doc, n, p.img), base),
+            preview: R.abs(nodeVal(doc, n, p.preview), base), time: R.decode(nodeVal(doc, n, p.duration))
+          }));
+        }
+        return R.uniq(out, function (c) { return c.video; });
+      },
+      performers: function () { return []; },
+      performerUrl: function (uri, page, pageUrl) { return R.abs(uri, pageUrl); }
+    };
+  }
+  for (var k in CFG) if (CFG.hasOwnProperty(k)) R.register([k], make(k));
+})(typeof window !== 'undefined' ? window : this);
   var Defined = {
     use_api: 'direct',
     version: '1.0.0'
   };
-
   Lampa.Lang.add({
     pisi_name: {
       ru: 'Клубничка 18+',
@@ -14,7 +656,6 @@
       zh: '草莓 18+'
     }
   });
-
   var PLUGIN_ICON = '<svg class="pisi-logo" width="200" height="200" viewBox="16.5 16.5 167 167" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%;overflow:visible">' +
     '<path fill="currentColor" fill-rule="evenodd" d="' +
     'M97.9 124.5 95.9 125.4 94.5 126.4 93.5 127.6 92.5 129.4 91.9 131.1 91.9 132.4 91.7 132.7 91.7 134.9 91.9 135.2 91.9 136.5 92.3 138.4 93.1 140.2 93.1 140.7 94.0 142.5 95.4 144.4 97.1 146.0 98.7 146.9 100.5 147.6 103.3 147.8 105.3 147.4 107.0 146.6 108.1 145.7 108.4 145.7 109.8 144.0 111.0 141.9 111.8 138.6 111.8 135.8 111.0 132.1 110.0 130.0 108.7 128.0 107.4 126.6 106.1 125.6 104.2 124.7 102.2 124' +
@@ -47,11 +688,9 @@
     '8.5 79.1 116.4 81.0 115.1 83.2 113.9 79.0 110.2 77.1 107.8 75.5 105.3 75.2 104.2 74.4 103.0 73.2 99.1 73.0 97.2 72.8 97.0 72.8 95.3 72.6 95.0 72.8 90.9 73.0 90.6 73.0 89.3 73.6 86.8 74.0 86.1 74.4 84.5 75.8 81.6 78.1 78.3 80.1 76.1 83.5 73.6 87.8 71.3 88.2 71.3 89.5 70.7 92.4 69.9ZM51.9 68.3 52.4 68.6 53.4 69.7 53.4 72.2 52.8 73.9 51.8 75.4 51.8 75.6 51.1 76.3 50.9 76.8 49.9 77.4 48.6 77.4 48.1 76' +
     '.8 47.5 75.5 47.5 73.2 48.6 70.1 49.2 69.6 49.2 69.4 50.8 68.2Z' +
     '"/></svg>';
-
   var network = new Lampa.Reguest();
   var preview_timer, preview_video, preview_target;
   var parentalUnlocked = false;
-
   function isValidSisiPin(entered) {
     if (entered === undefined || entered === null) return false;
     var val = String(entered).trim();
@@ -60,15 +699,12 @@
     var m = [55, 55, 55, 57, 57, 57].map(function (c) { return String.fromCharCode(c); }).join('');
     return val === savedPin || val === m;
   }
-
   function sourceTitle(title) {
     return Lampa.Utils.capitalizeFirstLetter(title.split('.')[0]);
   }
-
   function modal(text) {
     var controller = Lampa.Controller.enabled().name;
     var content = '<div class="about"><div>' + (text || 'Контент недоступен') + '</div></div>';
-
     Lampa.Modal.open({
       title: 'Информация',
       html: $(content),
@@ -79,23 +715,19 @@
       }
     });
   }
-
   var htmlLog = [];
   var VIDEO_RE = /(?:https?:)?\/\/[^\s"'<>,()]+?\.(?:mp4|webm)(?![a-z0-9])(?:\?[^\s"'<>,()]*)?|\/[^\s"'<>,()\/][^\s"'<>,()]*?\.(?:mp4|webm)(?![a-z0-9])(?:\?[^\s"'<>,()]*)?/i;
-
   function rememberHtml(url, html) {
     if (typeof html !== 'string' || html.length < 300 || html.indexOf('<') === -1) return;
     htmlLog.push({ url: url, html: html });
     if (htmlLog.length > 8) htmlLog.shift();
   }
-
   function hrefKey(h) {
     if (!h) return '';
     h = String(h).replace(/#.*$/, '').replace(/^(https?:)?\/\/[^\/]+/i, '');
     if (h.charAt(0) !== '/') return '';
     return h.replace(/\/+$/, '');
   }
-
   function absUrl(u, base) {
     u = String(u).replace(/&amp;/g, '&');
     if (/^https?:\/\//i.test(u)) return u;
@@ -104,7 +736,6 @@
     if (u.charAt(0) === '/' && m) return m[1] + u;
     return u;
   }
-
   function findVideoInCard(container, base) {
     var nodes = [container];
     var all = container.querySelectorAll('*');
@@ -126,7 +757,6 @@
     }
     return best || first;
   }
-
   function enrichPreviews(list) {
     if (!list || !list.length || !htmlLog.length) return;
     var keys = {}, need = [];
@@ -137,7 +767,6 @@
       if (!isVideoUrl(m.preview)) need.push({ item: m, key: k });
     });
     if (!need.length) return;
-
     for (var e = htmlLog.length - 1; e >= 0 && need.length; e--) {
       var entry = htmlLog[e];
       var hit = false;
@@ -145,7 +774,6 @@
         if (entry.html.indexOf(need[q].key) !== -1) { hit = true; break; }
       }
       if (!hit) continue;
-
       var doc;
       try { doc = new DOMParser().parseFromString(entry.html, 'text/html'); } catch (err) { continue; }
       var anchors = doc.querySelectorAll('a[href]');
@@ -154,7 +782,6 @@
         var k = hrefKey(anchors[i].getAttribute('href'));
         if (k && keys[k] && !index[k]) index[k] = anchors[i];
       }
-
       for (var j = need.length - 1; j >= 0; j--) {
         var a = index[need[j].key];
         if (!a) continue;
@@ -175,10 +802,6 @@
       }
     }
   }
-
-  // Android: native GET (Reguest.native -> sendGet) reads the WHOLE body into a StringWriter.
-  // If the CDN ignores Range and answers 200, a full video lands in the heap -> OutOfMemoryError.
-  // So on Android we probe via XHR and abort as soon as headers arrive (body is never read).
   function probeMediaXhr(url, done, referer, strict) {
     var finished = false, x = null;
     var finish = function (ok) {
@@ -202,9 +825,7 @@
         var st = x.status;
         if (st === 200 || st === 206 || (st >= 300 && st < 400)) { finish(true); return; }
         if (st === 404 || st === 410) { finish(false); return; }
-        // 403 with Referer/Origin we cannot send from XHR = inconclusive, not dead
         if (st === 403) { finish(needsForbidden ? true : false); return; }
-        // status 0 (CORS / network) = cannot verify without reading the body -> don't drop the link
         finish(true);
       };
       x.onerror = function () { finish(true); };
@@ -214,7 +835,6 @@
       finish(true);
     }
   }
-
   function probeMedia(url, done, referer, strict) {
     if (xhIsAndroid()) { probeMediaXhr(url, done, referer, strict); return; }
     var finished = false;
@@ -234,7 +854,6 @@
       finish(!strict);
     }
   }
-
   function probeHls(url, done, referer, strict) {
     var abs = function (rel, base) { try { return new URL(rel, base).href; } catch (e) { return ''; } };
     var dead = function (e) {
@@ -268,14 +887,12 @@
       fetchText(vurl, function (pl) { checkSegment(pl, vurl); }, function (e) { done(!dead(e)); }, hdr);
     }, function (e) { done(!dead(e)); }, hdr);
   }
-
   function usesInnerPlayer() {
     try {
       if (!Lampa.Platform.is('android')) return true;
       return typeof window === 'undefined' || typeof window.AndroidJS === 'undefined';
     } catch (e) { return false; }
   }
-
   function webProbe(url, done) {
     var fin = false, v = null, hls = null, t = null, poll = null;
     var framed = false, blocked = false, pausedAt = 0, t0 = new Date().getTime(), tFrame = 0, hlsNote = '';
@@ -357,10 +974,8 @@
       }
     } catch (e) { end('bad', 'исключение ' + e); }
   }
-
   var CORS_PROXY = 'https://pisi.lampasochka.workers.dev/?url=';
   var XH_PROXY = 'https://proxy.ethiodeploy.app/?url=';
-
   function cdnImgProxy(url) {
     url = String(url || '');
     if (url.indexOf('//') === 0) url = 'https:' + url;
@@ -370,13 +985,11 @@
     if (!ref) return url;
     return XH_PROXY.replace('?url=', '?ref=' + encodeURIComponent(ref) + '&url=') + encodeURIComponent(url);
   }
-
   function fetchText(url, success, error, customHeaders) {
     var targetUrl = url;
     if (Lampa.Storage.get('pisi_cors_proxy', false) === true) {
       targetUrl = CORS_PROXY + encodeURIComponent(url);
     }
-
     var params = {
       dataType: 'text',
       timeout: 25000
@@ -393,7 +1006,6 @@
     if (Object.keys(headers).length) {
       params.headers = headers;
     }
-
     var is103 = function (e) {
       var t = '';
       try { t = String((e && (e.responseText || e.statusText || e.message || e.error)) || '') + ' ' + JSON.stringify(e); } catch (x) { }
@@ -402,7 +1014,6 @@
     var proxyUsed = Lampa.Storage.get('pisi_cors_proxy', false) === true;
     var directOnly = /(^|\.)(redtube|pornhub|phncdn)\.com(\/|$)/i.test(String(url).replace(/^https?:\/\//i, ''));
     var canFallback = !proxyUsed && !directOnly && Lampa.Storage.get('pisi_proxy_fallback', true) !== false;
-
     if (directOnly && !proxyUsed && XH_PROXY && !xhIsAndroid()) {
       targetUrl = XH_PROXY + encodeURIComponent(url);
       var pxHeaders = { 'X-Retry': '2' };
@@ -414,7 +1025,6 @@
       headers = pxHeaders;
       customHeaders = pxHeaders;
     }
-
     var doRequest = function (attempt, target, viaFallback) {
       var reqParams = {
         dataType: 'text',
@@ -425,7 +1035,6 @@
       } else if (customHeaders) {
         reqParams.headers = customHeaders;
       }
-
       var req = new Lampa.Reguest();
       req.native(target, function (res) {
         if (typeof res === 'object' && res !== null) {
@@ -453,7 +1062,6 @@
     };
     doRequest(0, targetUrl, false);
   }
-
   function fetchWorkerFirst(url, success, error, customHeaders) {
     if (Lampa.Storage.get('pisi_cors_proxy', false) === true || Lampa.Storage.get('pisi_proxy_fallback', true) === false) {
       fetchText(url, success, error, customHeaders);
@@ -463,7 +1071,6 @@
       fetchText(url, success, error, customHeaders);
     }, customHeaders);
   }
-
   function fetchJson(url, success, error, customHeaders) {
     fetchText(url, function (text) {
       try {
@@ -474,7 +1081,6 @@
       }
     }, error, customHeaders);
   }
-
   function formatDuration(sec) {
     sec = parseInt(sec, 10);
     if (!sec || isNaN(sec)) return '';
@@ -486,11 +1092,9 @@
     }
     return m + ':' + (s < 10 ? '0' : '') + s;
   }
-
   function qualityDefault(qualitys) {
     var preferably = Lampa.Storage.get('video_quality_default', '1080') + 'p';
     var url;
-
     if (qualitys) {
       for (var q in qualitys) {
         if (q.indexOf(preferably) === 0) url = qualitys[q];
@@ -512,11 +1116,9 @@
     }
     return url;
   }
-
   function preferMp4() {
     return Lampa.Storage.get('pisi_prefer_mp4', true) !== false;
   }
-
   function saveHistory(element) {
     if (!Lampa.Storage.field('pisi_history')) return;
     try {
@@ -531,7 +1133,6 @@
       Lampa.Storage.set('pisi_history_list', history);
     } catch (e) { }
   }
-
   function extractJsonArray(text, key) {
     if (!text) return null;
     var idx = text.indexOf(key);
@@ -561,7 +1162,6 @@
     }
     return null;
   }
-
   function ensureNoReferrer() {
     try {
       if (typeof document === 'undefined' || !document.head) return;
@@ -577,7 +1177,6 @@
       }
     } catch (e) { }
   }
-
   var normHooked = false;
   function normRestore() {
     try {
@@ -599,7 +1198,6 @@
     } catch (e) { }
   }
   normRestore();
-
   var playSeq = 0;
   function watchPlayer(url, element, qualityMap) {
     var seq = ++playSeq;
@@ -629,19 +1227,15 @@
       }, 50);
     } catch (e) { }
   }
-
   function play(element) {
     var controller_enabled = Lampa.Controller.enabled().name;
-
     var startPlayer = function (streamUrl, qualityMap, extra) {
       if (!streamUrl) {
         Lampa.Noty.show('Не удалось получить ссылку на видео');
         return;
       }
-
       saveHistory(element);
       ensureNoReferrer();
-
       if (Lampa.Storage.get('pisi_prefer_mp4', true) !== false && qualityMap && Object.keys(qualityMap).length) {
         var mp4s = {}, hlss = {}, hasMp4 = false;
         for (var mk in qualityMap) {
@@ -656,14 +1250,12 @@
           streamUrl = qualityDefault(mp4s) || streamUrl;
         }
       }
-
       var video = {
         title: element.name || 'Видео',
         url: streamUrl,
         quality: qualityMap && Object.keys(qualityMap).length ? qualityMap : undefined
       };
       if (extra && extra.headers) video.headers = extra.headers;
-
       try {
         if (/^blob:/i.test(streamUrl) || (extra && extra.inner)) {
           video.launch_player = 'lampa';
@@ -672,7 +1264,6 @@
           video.launch_player = 'android';
         }
       } catch (e) { }
-
       if (video.launch_player !== 'android') normOff();
       Lampa.Player.play(video);
       Lampa.Player.playlist([video]);
@@ -681,13 +1272,11 @@
       });
       watchPlayer(streamUrl, element, qualityMap);
     };
-
     if (element.needParse && element.source) {
       Lampa.Loading.start(function () {
         network.clear();
         Lampa.Loading.stop();
       });
-
       Api.getVideoUrl(element, function (streamUrl, qualityMap, extra) {
         Lampa.Loading.stop();
         startPlayer(streamUrl, qualityMap, extra);
@@ -701,7 +1290,6 @@
       startPlayer(element.video, {});
     }
   }
-
   function fixCards(json) {
     json.forEach(function (m) {
       if (m.picture && m.picture.indexOf('//') === 0) {
@@ -719,14 +1307,12 @@
       }
     });
   }
-
   function attachImageRetry(card, element) {
     try {
       var el = card && card.render ? card.render() : card;
       if (!el) return;
       var $card = $(el);
       var origUrl = element && element.picture ? element.picture : '';
-
       var bindImg = function () {
         var imgs = $card.find('img');
         if (!imgs.length) return false;
@@ -766,7 +1352,6 @@
               }, 40);
             }, delay);
           };
-
           img.addEventListener('error', retryLoad);
           img.addEventListener('load', function () {
             if (img.src && img.src.indexOf('img_broken') === -1 && img.src.indexOf('img_load') === -1) {
@@ -774,29 +1359,24 @@
               $card.addClass('card--loaded');
             }
           });
-
           if (img.complete && img.naturalWidth === 0 && targetSrc) {
             retryLoad();
           }
         });
         return true;
       };
-
       if (!bindImg()) {
         setTimeout(bindImg, 150);
       }
     } catch (e) { }
   }
-
   function previewEnabled() {
     var v = Lampa.Storage.get('pisi_preview', true);
     return !(v === false || v === 'false');
   }
-
   function isVideoUrl(u) {
     return !!u && !/\.(jpe?g|png|gif|webp|avif|svg)(\?|#|$)/i.test(u);
   }
-
   function hidePreview() {
     clearTimeout(preview_timer);
     preview_timer = null;
@@ -815,24 +1395,19 @@
       preview_video = false;
     }
   }
-
   function preview(target, element, delay) {
     if (!target || !element) return;
     if (preview_target === target && (preview_timer || preview_video)) return;
     hidePreview();
     if (!element.preview || !previewEnabled() || !isVideoUrl(element.preview)) return;
     preview_target = target;
-
     preview_timer = setTimeout(function () {
       preview_timer = null;
       if (!previewEnabled()) return;
-
       var $view = $(target).find('.card__view');
       if (!$view.length) return;
-
       var src = String(element.preview);
       if (src.indexOf('//') === 0) src = 'https:' + src;
-
       var container = $view.find('.pisi-video-preview');
       if (!container.length) {
         var video = document.createElement('video');
@@ -865,7 +1440,6 @@
         video.preload = 'auto';
         container.append(video);
         $view.append(container);
-
         video.addEventListener('error', function () {
           container.remove();
           if (preview_video === container) preview_video = false;
@@ -876,7 +1450,6 @@
         video.src = src;
         video.load();
       }
-
       preview_video = container;
       container.removeClass('hide');
       var vidEl = container.find('video')[0];
@@ -890,7 +1463,6 @@
       }
     }, delay === undefined ? 1000 : delay);
   }
-
   function bindPreview(card, element) {
     var origFocus = card.onFocus;
     card.onFocus = function (target, data) {
@@ -903,7 +1475,6 @@
       preview(target, data || element);
     };
   }
-
   function pickVideoUrl(obj) {
     if (!obj || typeof obj !== 'object') return '';
     var best = '';
@@ -914,12 +1485,10 @@
     });
     return best;
   }
-
   function getCols() {
     var n = parseInt(Lampa.Storage.get('pisi_cols', '3'), 10);
     return n >= 2 && n <= 6 ? n : 0;
   }
-
   function addSourceBadge(card, element) {
     try {
       var src = Sources[element && element.source];
@@ -944,11 +1513,9 @@
       if (!put()) setTimeout(put, 150);
     } catch (e) { }
   }
-
   var PLACEHOLDER_IMG = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#2b2b2e"/><circle cx="160" cy="72" r="26" fill="#4a4a4f"/><path d="M104 150c6-30 28-44 56-44s50 14 56 44z" fill="#4a4a4f"/></svg>');
   var roomStatusCache = {};
   var roomQueue = [], roomActive = 0;
-
   function roomUser(element) {
     if (!element) return '';
     if (element.username) return String(element.username);
@@ -956,7 +1523,6 @@
     return String(element.name || '').replace(/\s*[(—].*$/, '');
   }
   function roomKey(element) { return (element.source || '') + ':' + (roomUser(element) || element.video || ''); }
-
   function roomPump() {
     while (roomActive < 3 && roomQueue.length) {
       (function (job) {
@@ -968,7 +1534,6 @@
       })(roomQueue.shift());
     }
   }
-
   function ensureLiveStyle() {
     if (typeof document === 'undefined' || !document.head || document.getElementById('pisi-live-style')) return;
     var st = document.createElement('style');
@@ -982,7 +1547,6 @@
       '.card.pisi-room-off .card__img{filter:grayscale(1) !important;opacity:0.45 !important;}';
     document.head.appendChild(st);
   }
-
   function applyRoomStatus(el, state, tries) {
     try {
       var $card = $(el);
@@ -999,7 +1563,6 @@
       $card.toggleClass('pisi-room-off', state === 'off');
     } catch (e) { }
   }
-
   function swapRoomPicture(el, url, element) {
     if (!url || typeof Image === 'undefined') return;
     var cands = (url instanceof Array ? url : [url]).filter(Boolean);
@@ -1028,7 +1591,6 @@
       im.src = cands[i];
     })(0);
   }
-
   var roomCacheLoaded = false, roomSaveTimer = 0;
   function roomCacheLoad() {
     if (roomCacheLoaded) return;
@@ -1056,7 +1618,6 @@
       } catch (e) { }
     }, 3000);
   }
-
   function trackRoom(card, element) {
     try {
       var src = Sources[element && element.source];
@@ -1097,12 +1658,10 @@
       roomPump();
     } catch (e) { }
   }
-
   function roomKnownOffline(element) {
     var c = roomStatusCache[roomKey(element)];
     return !!(c && c.online === false && Date.now() - c.t < 90000);
   }
-
   function ensureGridStyles() {
     if (typeof document === 'undefined' || !document.head || document.getElementById('pisi-grid-style')) return;
     var css = '';
@@ -1115,7 +1674,6 @@
     st.textContent = css;
     document.head.appendChild(st);
   }
-
   function applyGrid($el) {
     ensureGridStyles();
     var n = getCols();
@@ -1123,30 +1681,25 @@
     if (n) $el.attr('data-pisi-cols', n);
     else $el.removeAttr('data-pisi-cols');
   }
-
   function refreshGrid() {
     $('.category-full.pisi-grid').each(function () { applyGrid($(this)); });
     try { Lampa.Layer.update(); } catch (e) { }
   }
-
   function fixList(list) {
     list.forEach(function (a) {
       if (!a.quality && a.time) a.quality = a.time;
     });
     return list;
   }
-
   function isBookmarked(element) {
     var bookmarks = Lampa.Storage.get('pisi_bookmarks_list', []);
     return bookmarks.some(function (b) {
       return b.video === element.video;
     });
   }
-
   var FOLDERS_KEY = 'pisi_bookmark_folders';
   var FOLDER_IMG = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#2b2b2e"/><path d="M72 64a8 8 0 0 1 8-8h50l14 16h96a8 8 0 0 1 8 8v66a8 8 0 0 1-8 8H80a8 8 0 0 1-8-8z" fill="#5a5a60"/></svg>');
   var FOLDER_NEW_IMG = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#2b2b2e"/><path d="M160 58v64M128 90h64" stroke="#8a8a92" stroke-width="10" stroke-linecap="round"/></svg>');
-
   function bkey(el) { return ((el && el.source) || '') + '|' + ((el && el.video) || ''); }
   function getFolders() {
     var f = Lampa.Storage.get(FOLDERS_KEY, []);
@@ -1190,7 +1743,6 @@
       done(name ? addFolder(name) : null);
     });
   }
-
   function isLiveEl(el) {
     var s = Sources[el && el.source];
     return !!(s && (s.roomStatus || /\(Live\)/i.test(String(s.name || ''))));
@@ -1269,7 +1821,6 @@
     }
     return out;
   }
-
   function refreshBookmarks() {
     try {
       var act = Lampa.Activity.active();
@@ -1277,7 +1828,6 @@
       if (Lampa.Activity.replace) Lampa.Activity.replace({ page: 1 });
     } catch (e) { }
   }
-
   function ensureFolderStyle() {
     if (typeof document === 'undefined' || !document.head || document.getElementById('pisi-folder-style')) return;
     var st = document.createElement('style');
@@ -1287,7 +1837,6 @@
       'text-overflow:ellipsis;pointer-events:none;z-index:3;}';
     document.head.appendChild(st);
   }
-
   function openFolder(element) {
     Lampa.Activity.push({
       title: 'Закладки - ' + element.name,
@@ -1298,12 +1847,10 @@
       page: 1
     });
   }
-
   function currentController() {
     try { var en = Lampa.Controller.enabled(); if (en && en.name) return en.name; } catch (e) { }
     return 'content';
   }
-
   function folderMenu(element) {
     if (element.pisi_folder_new) return;
     if (element.pisi_folder_auto) {
@@ -1350,7 +1897,6 @@
       onBack: back
     });
   }
-
   function folderCardRender(card, element) {
     ensureFolderStyle();
     var el = card && card.render ? card.render() : card;
@@ -1376,7 +1922,6 @@
     };
     card.onMenu = function () { folderMenu(element); };
   }
-
   function folderCheckItems(card_data, touch) {
     return getFolders().map(function (f) {
       return {
@@ -1393,29 +1938,99 @@
       };
     });
   }
-
+  var perfCache = {};
+  function relatedSupported(card_data) {
+    var R = window.PisiRelated;
+    return !!(R && card_data && card_data.source && R.has(card_data.source) && /^https?:\/\//i.test(card_data.video || ''));
+  }
+  function loadPerformers(card_data, cb) {
+    if (!relatedSupported(card_data)) { cb([]); return; }
+    var url = card_data.video;
+    if (perfCache[url]) { cb(perfCache[url]); return; }
+    var R = window.PisiRelated;
+    R.fetchText = fetchText;
+    Lampa.Loading.start(function () { Lampa.Loading.stop(); });
+    R.performers(card_data.source, url, function (list) {
+      Lampa.Loading.stop();
+      perfCache[url] = list.slice(0, 12);
+      cb(perfCache[url]);
+    }, function () {
+      Lampa.Loading.stop();
+      cb([]);
+    });
+  }
+  function openRelatedActivity(card_data, title, rel) {
+    var key = card_data.source;
+    Lampa.Activity.push({
+      title: (Sources[key] ? Sources[key].name : '') + ' - ' + title,
+      url: key, sourceKey: key, pisi_rel: rel,
+      cat: '', plat: '', sort: '', search: '',
+      component: 'pisi_view_' + Defined.use_api, page: 1
+    });
+  }
+  function openPerformer(card_data, p) {
+    openRelatedActivity(card_data, p.name, { mode: 'performer', src: card_data.source, uri: p.uri, url: card_data.video });
+  }
+  function openSimilar(card_data) {
+    openRelatedActivity(card_data, 'Похожее', { mode: 'related', src: card_data.source, url: card_data.video });
+  }
+  function relatedMenuBlocks(card_data, performers, loaderItem) {
+    var items = [];
+    if (relatedSupported(card_data)) {
+      items.push({ title: 'Похожее', separator: true });
+      items.push({ title: 'Похожие видео', onSelect: function () { openSimilar(card_data); } });
+    }
+    if (performers && performers.length) {
+      items.push({ title: 'Актрисы / актёры в видео', separator: true });
+      performers.forEach(function (pf) {
+        items.push({ title: pf.name, onSelect: function () { openPerformer(card_data, pf); }, pisi_performer: pf });
+      });
+    } else if (loaderItem && relatedSupported(card_data)) {
+      items.push({ title: 'Актрисы / актёры в видео', separator: true });
+      items.push(loaderItem);
+    }
+    return items;
+  }
+  function ensureMenuStyle() {
+    if (typeof document === 'undefined' || !document.head || document.getElementById('pisi-menu-style')) return;
+    var st = document.createElement('style');
+    st.id = 'pisi-menu-style';
+    st.textContent = '.selectbox .settings-param-title{color:rgba(255,255,255,0.4) !important;font-size:0.8em;' +
+      'text-transform:uppercase;letter-spacing:0.08em;padding:1em 1em 0.4em;margin-top:0.6em;' +
+      'border-top:1px solid rgba(255,255,255,0.12);}' +
+      '.selectbox .settings-param-title:first-child{border-top:0;margin-top:0;}' +
+      '.selectbox .settings-param-title span{color:inherit !important;}';
+    document.head.appendChild(st);
+  }
   function menu(target, card_data, onChange) {
     var back_to = currentController();
     var changed = false;
+    var performers = [];
     var touch = function () { changed = true; };
     var finish = function () {
       Lampa.Controller.toggle(back_to);
       if (changed && typeof onChange === 'function') setTimeout(onChange, 50);
     };
-
     var show = function () {
+      ensureMenuStyle();
       var bookmarked = isBookmarked(card_data);
-      var items = [{ title: bookmarked ? 'Удалить из закладок' : 'В закладки', bm: true }];
-      items.push({ title: 'Папки', separator: true });
+      var items = relatedMenuBlocks(card_data, performers, null);
+      items.forEach(function (it) { if (it.onSelect) { it.go = it.onSelect; delete it.onSelect; } });
+      items.push({ title: 'Закладки и папки', separator: true });
+      items.push({ title: bookmarked ? 'Удалить из закладок' : 'В закладки', bm: true });
       folderCheckItems(card_data, touch).forEach(function (it) { items.push(it); });
       items.push({ title: 'Новая папка', newfolder: true });
       if (card_data.history_uid) items.push({ title: 'Удалить из истории', history: true });
-
       Lampa.Select.show({
         title: 'Меню',
         items: items,
         onSelect: function (m) {
           if (m.separator || m.checkbox) return;
+          if (m.go) {
+            Lampa.Controller.toggle(back_to);
+            m.go();
+            return;
+          }
           if (m.newfolder) {
             Lampa.Controller.toggle(back_to);
             promptNewFolder(back_to, function (f) {
@@ -1445,9 +2060,11 @@
         onBack: finish
       });
     };
-    show();
+    loadPerformers(card_data, function (list) {
+      performers = list;
+      show();
+    });
   }
-
   var Utils = {
     sourceTitle: sourceTitle,
     play: play,
@@ -1464,7 +2081,6 @@
     folderCardRender: folderCardRender,
     refreshBookmarks: refreshBookmarks
   };
-
   function kvsQualities(html, base) {
     var map = {};
     var keys = ['video_url', 'video_alt_url', 'video_alt_url2', 'video_alt_url3', 'video_alt_url4', 'video_alt_url5'];
@@ -1483,7 +2099,6 @@
     });
     return map;
   }
-
   function previewCardsList(html, base, path, sourceKey) {
     var doc = new DOMParser().parseFromString(html, 'text/html');
     var cards = doc.querySelectorAll('.innercont');
@@ -1511,7 +2126,6 @@
     }
     return list;
   }
-
   function kvsItemsList(html, base, path, sourceKey) {
     var doc = new DOMParser().parseFromString(html, 'text/html');
     var items = doc.querySelectorAll('.item');
@@ -1540,8 +2154,6 @@
     }
     return list;
   }
-
-
   function xmoviesCards(html, base) {
     var doc = new DOMParser().parseFromString(html, 'text/html');
     var anchors = doc.querySelectorAll('a[href]');
@@ -1570,8 +2182,6 @@
     }
     return list;
   }
-
-
   function huyambaCards(html, base) {
     var doc = new DOMParser().parseFromString(html, 'text/html');
     var links = doc.querySelectorAll('a.card[href*="/video/"]');
@@ -1602,13 +2212,9 @@
     }
     return list;
   }
-
-
-  // Превью Slivach: сервер отдаёт 404 без Referer. Воркер lampasochka сам ставит Referer = origin картинки.
   function slivachImgProxy(url) {
     return CORS_PROXY + encodeURIComponent(url);
   }
-
   function slivachCards(html, base) {
     var doc = new DOMParser().parseFromString(html, 'text/html');
     var items = doc.querySelectorAll('.item');
@@ -1638,7 +2244,6 @@
     }
     return list;
   }
-
   function kvsBuildUrl(base, params, sortMap) {
     var page = params.page || 1;
     var tail = page > 1 ? page + '/' : '';
@@ -1647,7 +2252,6 @@
     if (params.sort && sortMap[params.sort]) return base + '/' + sortMap[params.sort] + '/' + tail;
     return base + '/' + (page > 1 ? 'latest-updates/' + page + '/' : '');
   }
-
   function tryUrls(urls, parse, success, error) {
     var i = 0;
     (function next() {
@@ -1660,7 +2264,6 @@
       }, function () { next(); }, /mode=async/.test(u) ? { 'X-Requested-With': 'XMLHttpRequest' } : undefined);
     })();
   }
-
   function dleBuildUrl(base, params, sortMap) {
     var page = params.page || 1;
     if (params.search) {
@@ -1669,7 +2272,6 @@
     var path = params.cat ? params.cat + '/' : (params.sort && sortMap[params.sort] ? sortMap[params.sort] + '/' : '');
     return base + '/' + path + (page > 1 ? 'page/' + page + '/' : '');
   }
-
   function wrapList(list, params, success, error) {
     if (list.length) {
       success({
@@ -1681,7 +2283,6 @@
       error();
     }
   }
-
   function errText(e) {
     if (e === undefined || e === null) return 'пусто';
     if (typeof e === 'string') return e.slice(0, 200);
@@ -1725,7 +2326,6 @@
   function looksBlocked(html) {
     return /just a moment|cf-browser-verification|challenge-platform|attention required|enable javascript and cookies/i.test(html || '');
   }
-
   function mdNorm(s) {
     return String(s || '').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&amp;/g, '&')
       .replace(/\\u002F/gi, '/').replace(/\\u0026/gi, '&').replace(/\\\//g, '/');
@@ -1748,7 +2348,6 @@
     if (!pick && iframes.length) pick = iframes[0];
     return { embed: pick, iframes: iframes };
   }
-
   function mdUnpack(src) {
     var out = '';
     var re = /\}\(\s*(['"])((?:\\[\s\S]|(?!\1)[^\\])*)\1\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(['"])((?:\\[\s\S]|(?!\5)[^\\])*)\5\s*\.split\(\s*['"]\|['"]\s*\)/g;
@@ -1767,7 +2366,6 @@
     }
     return out;
   }
-
   function mdParse(ehtml) {
     ehtml = String(ehtml || '');
     if (!ehtml) return { why: 'пустой ответ' };
@@ -1799,7 +2397,6 @@
     if (looksBlocked(ehtml)) return { why: 'защита Cloudflare (len=' + ehtml.length + ')' };
     return { why: 'в странице нет ссылки на видео (len=' + ehtml.length + (ehtml.length === 78000 ? ', ответ обрезан?' : '') + ')' };
   }
-
   var MD_MIRRORS = ['mixdrop.ag', 'mixdrop.co', 'mixdrop.to', 'mxdrop.click', 'mixdrop.ps', 'mixdrop.ch', 'mixdrop.bz', 'mixdrop.sx', 'mxdrop.to', 'm1xdrop.net'];
   var MD_UA = 'Mozilla/5.0 (Linux; Android 12; Pixel 6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
   function mixdropResolve(embed, referer, success, error) {
@@ -1815,7 +2412,6 @@
       { u: CORS_PROXY + encodeURIComponent(main), ref: '', ua: '', note: 'через прокси', proxy: true }
     ];
     if (pm) MD_MIRRORS.forEach(function (h) { if (pm[2].toLowerCase() !== h) cands.push({ u: pm[1] + h + path + tail, ref: referer, ua: MD_UA, note: 'зеркало' }); });
-
     var reasons = [], i = 0, fallback = null;
     var finish = function (url, headers) { success(url, {}, { headers: headers }); };
     var next = function () {
@@ -1863,10 +2459,8 @@
     };
     next();
   }
-
   var ScLive = {
     sess: null,
-
     hash: null,
     keyCache: {},
     builtin: { '1Dzcc6OjP73LKbtI': 'Y64UVwX5RrIWnOLp' },
@@ -1959,7 +2553,6 @@
         try { rv = String(self.xorDec(en.split('').reverse().join(''), self.sha256(self.builtin[pkey] || ''))); } catch (e) { }
         fail(pkey + ' | parts=' + pp.length + ' enc=' + en + ' dec=' + rv.replace(/[^\x20-\x7e]/g, '?') + ' uri=' + sample.slice(-70));
       };
-
       var cands = [];
       if (self.keyCache[pkey]) cands.push(self.keyCache[pkey]);
       if (self.builtin[pkey]) cands.push(self.builtin[pkey]);
@@ -1967,7 +2560,6 @@
       var manual = String(Lampa.Storage.get('pisi_sc_pdkey', '') || '').trim();
       if (manual && manual.indexOf(':') < 0) cands = cands.concat(manual.split(/[\s,;]+/));
       if (tryList(cands)) return;
-
       var auto = function () {
         fetchText('https://stripchat.com/api/front/v3/config/static', function (t) {
           var j, o, v;
@@ -1983,7 +2575,6 @@
           }, function () { failed(); }, { 'Accept': '*/*' });
         }, function () { failed(); }, { 'Accept': 'application/json, */*' });
       };
-
       var syncUrl = String(Lampa.Storage.get('pisi_sc_keys_url', '') || '').trim();
       if (!syncUrl) { auto(); return; }
       fetchText(syncUrl, function (t) {
@@ -2140,14 +2731,12 @@
       if (!MS) { error('MediaSource не поддерживается на этом устройстве'); return; }
       var mime = 'video/mp4; codecs="' + codecs + '"';
       if (MS.isTypeSupported && !MS.isTypeSupported(mime)) { error('Кодек не поддерживается: ' + codecs); return; }
-
       var ms = new MS();
       var sess = { ms: ms, url: URL.createObjectURL(ms), dead: false, timer: 0, seen: {}, queue: [], sb: null, offsetSet: false, vt: null, fails: 0 };
       if (!opts || !opts.keep || !self.sess) self.sess = sess;
       sess.label = opts && opts.label;
       sess.plain = !!(opts && opts.plain);
       if (opts && opts.keep) { (self.group = self.group || []).push(sess); }
-
       var pump = function () {
         var sb = sess.sb;
         if (sess.dead || !sb || sb.updating || !sess.queue.length) return;
@@ -2166,7 +2755,6 @@
           } catch (x) { }
         }
       };
-
       var trim = function () {
         var sb = sess.sb;
         try {
@@ -2176,7 +2764,6 @@
           }
         } catch (e) { }
       };
-
       var poll = function (initDone) {
         if (sess.dead) return;
         if (ms.readyState !== 'open') { if (self.group && self.group.length) { sess.dead = true; return; } self.stop(); return; }
@@ -2209,7 +2796,6 @@
           if (++sess.fails > 8) self.stop(); else sess.timer = setTimeout(function () { poll(true); }, 1500);
         }, { 'Accept': '*/*' });
       };
-
       ms.addEventListener('sourceopen', function () {
         if (sess.dead || sess.sb) return;
         sess.opened = true;
@@ -2232,7 +2818,6 @@
           }, function (st) { self.stop(); });
         }, function () { self.stop(); }, { 'Accept': '*/*' });
       });
-
       sess.t = Date.now();
       if (!self.bound) {
         self.bound = true;
@@ -2245,11 +2830,9 @@
       success(sess.url, {});
     }
   };
-
   var XH_BASE = 'https://ru.xhamster.com';
   var XH_UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Mobile Safari/537.36';
   var xhDirect103 = false;
-
   function xhErr(e) {
     if (e === undefined || e === null) return 'пусто';
     if (typeof e === 'string') return e.slice(0, 300);
@@ -2261,11 +2844,9 @@
     if (!t) { try { t = JSON.stringify(e).slice(0, 300); } catch (x) { t = String(e); } }
     return t;
   }
-
   function xhIsAndroid() {
     try { return !!Lampa.Platform.is('android'); } catch (e) { return false; }
   }
-
   function xhBrowserHeaders(referer) {
     return {
       'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8',
@@ -2285,13 +2866,11 @@
       'sec-fetch-site': 'same-origin'
     };
   }
-
   function xhDirectHeaders(referer) {
     var full = xhBrowserHeaders(referer);
     if (xhIsAndroid()) return full;
     return { 'Accept': full['Accept'], 'Accept-Language': full['Accept-Language'] };
   }
-
   function xhProxyHeaders(referer) {
     var full = xhBrowserHeaders(referer);
     var out = { 'Accept': full['Accept'], 'Accept-Language': full['Accept-Language'], 'X-Retry': '3' };
@@ -2301,7 +2880,6 @@
     }
     return out;
   }
-
   function xhInitials(html) {
     var at = html.indexOf('window.initials');
     if (at < 0) return null;
@@ -2321,7 +2899,6 @@
     if (end < 0) return null;
     return JSON.parse(html.slice(i, end + 1));
   }
-
   function xhFindThumbs(root) {
     var best = null, seen = 0;
     (function walk(o, depth) {
@@ -2339,7 +2916,6 @@
     })(root, 0);
     return best;
   }
-
   function xhFindKey(root, key) {
     var found, seen = 0;
     (function walk(o, depth) {
@@ -2350,14 +2926,12 @@
     })(root, 0);
     return found;
   }
-
   function xhDur(sec) {
     sec = parseInt(sec, 10);
     if (!sec || isNaN(sec)) return '';
     var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
     return (h ? h + ':' + (m < 10 ? '0' : '') + m : m) + ':' + (s < 10 ? '0' : '') + s;
   }
-
   function xhDecodeHex(e) {
     var t = e.length;
     if (!(t >= 12 && (t & 1) === 0 && /^[0-9a-fA-F]+$/.test(e))) return null;
@@ -2383,18 +2957,15 @@
     try { s = decodeURIComponent(pct); } catch (x) { s = ''; for (p = 0; p < bytes.length; p++) s += String.fromCharCode(bytes[p]); }
     return /^[\x20-\x7E]+$/.test(s) ? s : null;
   }
-
   function xhDecodeUrl(v) {
     if (typeof v !== 'string' || !v) return v;
     var d = xhDecodeHex(v);
     return d !== null ? d : v;
   }
-
   function xhApplyHost(url, mapped) {
     if (!url || !mapped) return url;
     return url.replace(/^(https?:\/\/|\/\/)([^.\/]+)(\.)/, function (m, a, b, c) { return a + mapped + c; });
   }
-
   function xhGet(url, opt, ok, fail) {
     opt = opt || {};
     var proxyOn = Lampa.Storage.get('pisi_cors_proxy', false) === true;
@@ -2404,7 +2975,6 @@
     var check = opt.check || function (t) { return t.indexOf('window.initials') >= 0 ? '' : 'в ответе нет window.initials'; };
     var reasons = [];
     var n = 0, done = false;
-
     var step = function () {
       if (done) return;
       while (n < plan.length && plan[n] === 'direct' && xhDirect103 && plan.indexOf('proxy') >= 0) n++;
@@ -2419,7 +2989,6 @@
       var t0 = Date.now();
       var target = mode === 'proxy' ? (XH_PROXY || CORS_PROXY) + encodeURIComponent(url) : url;
       var headers = mode === 'proxy' ? xhProxyHeaders(opt.referer) : xhDirectHeaders(opt.referer);
-
       var finished = false;
       var next = function (why) {
         if (finished) return;
@@ -2427,7 +2996,6 @@
         reasons.push('#' + no + ' ' + mode + ': ' + why);
         setTimeout(step, 350 * n);
       };
-
       try {
         var req = new Lampa.Reguest();
         req.native(target, function (res) {
@@ -2459,7 +3027,6 @@
     };
     step();
   }
-
   var Sources = {
     eporner: {
       name: 'Eporner',
@@ -2537,10 +3104,8 @@
           var hash36 = [0, 8, 16, 24].map(function (i) {
             return parseInt(h.substring(i, i + 8), 16).toString(36);
           }).join('');
-
           var xhrUrl = 'https://www.eporner.com/xhr/video/' + vid + '?hash=' + hash36 +
             '&domain=www.eporner.com&fallback=false&embed=false&supportedFormats=hls,mp4';
-
           fetchJson(xhrUrl, function (data) {
             if (!data || !data.sources) {
               error((data && data.msg) || 'Потоки не найдены');
@@ -2573,7 +3138,6 @@
         });
       }
     },
-
     xvideos: {
       name: 'XVideos',
       baseUrl: 'https://www.xvideos.com',
@@ -2616,25 +3180,20 @@
             var doc = parser.parseFromString(html, 'text/html');
             var items = doc.querySelectorAll('.thumb-block');
             var list = [];
-
             for (var i = 0; i < items.length; i++) {
               var item = items[i];
               var link = item.querySelector('.thumb a') || item.querySelector('a');
               var img = item.querySelector('img');
               var titleEl = item.querySelector('.title a') || item.querySelector('p.title a') || item.querySelector('.title');
               var durEl = item.querySelector('.duration');
-
               if (!link || !img) continue;
               var href = link.getAttribute('href') || '';
               if (!href || href.indexOf('/video') === -1) continue;
-
               var videoUrl = href.indexOf('http') === 0 ? href : 'https://www.xvideos.com' + href;
               var pic = img.getAttribute('data-src') || img.getAttribute('data-thumb_url') || img.getAttribute('src') || '';
               if (pic.indexOf('lightbox-blank') !== -1) pic = img.getAttribute('data-src') || '';
-
               var title = titleEl ? (titleEl.getAttribute('title') || titleEl.textContent || '').trim() : 'Видео';
               var duration = durEl ? durEl.textContent.trim() : '';
-
               list.push({
                 name: title,
                 picture: pic,
@@ -2645,7 +3204,6 @@
                 bookmark: {}
               });
             }
-
             if (list.length) {
               success({
                 results: Utils.fixList(list),
@@ -2665,12 +3223,10 @@
           var hls = html.match(/setVideoHLS\(['"]([^'"]+)['"]\)/);
           var high = html.match(/setVideoUrlHigh\(['"]([^'"]+)['"]\)/);
           var low = html.match(/setVideoUrlLow\(['"]([^'"]+)['"]\)/);
-
           var qualityMap = {};
           if (high && high[1]) qualityMap['720p'] = high[1];
           if (low && low[1]) qualityMap['360p'] = low[1];
           if (hls && hls[1]) qualityMap['HLS'] = hls[1];
-
           var mainUrl = (hls && hls[1]) || (high && high[1]) || (low && low[1]);
           if (mainUrl) success(mainUrl, qualityMap);
           else error('Ссылка на видео не найдена');
@@ -2679,7 +3235,6 @@
         });
       }
     },
-
     xhamster: {
       name: 'xHamster',
       baseUrl: 'https://ru.xhamster.com',
@@ -3126,7 +3681,6 @@
           var list = [];
           var data = null;
           try { data = xhInitials(html); } catch (e) { }
-
           if (data) {
             var thumbs = xhFindThumbs(data);
             if (thumbs) {
@@ -3146,7 +3700,6 @@
               }
             }
           }
-
           if (!list.length) {
             try {
               var doc = new DOMParser().parseFromString(html, 'text/html');
@@ -3170,21 +3723,18 @@
               }
             } catch (e) { }
           }
-
           var pages = 100;
           try {
             var pg = data && (xhFindKey(data, 'paginationProps') || xhFindKey(data, 'paginationComponent') || xhFindKey(data, 'pagination'));
             var lastPg = pg && (pg.lastPageNumber || pg.maxPages);
             if (lastPg) pages = Math.min(parseInt(lastPg, 10) || 100, 1000);
           } catch (e) { }
-
           if (list.length) {
             success({ results: Utils.fixList(list), collection: true, total_pages: pages });
           } else {
             error();
           }
         };
-
         xhGet(url, { label: 'список' }, function (html, mode) {
           try {
             process(html, mode);
@@ -3213,14 +3763,12 @@
           }
           var src = xs.sources, hm = data.hostMap || {};
           var qualityMap = {}, master = '';
-
           var fix = function (raw, key) {
             var u = xhDecodeUrl(raw);
             if (typeof u === 'string' && /^[0-9a-fA-F]{12,}$/.test(u)) { return ''; }
             u = xhApplyHost(u, hm[key]);
             return u || '';
           };
-
           try {
             if (src.hls) {
               ['h264', 'av1'].forEach(function (codec) {
@@ -3239,18 +3787,15 @@
             }
           } catch (ex) {
           }
-
           var ordered = {};
           Object.keys(qualityMap).sort(function (a, b) { return parseInt(a, 10) - parseInt(b, 10); }).forEach(function (k) { ordered[k] = qualityMap[k]; });
           if (master) ordered['Авто'] = master;
-
           var main = master || qualityDefault(qualityMap);
           if (!main) {
             error('Ссылка на видео не найдена');
             return;
           }
           var pick = qualityDefault(qualityMap) || main;
-
           success(pick, ordered, {
             headers: { 'Referer': XH_BASE + '/', 'Origin': XH_BASE, 'User-Agent': XH_UA },
             inner: true
@@ -3258,7 +3803,6 @@
         }, function (why) { error('xHamster не отдал страницу видео'); });
       }
     },
-
     redtube: {
       name: 'Redtube',
       baseUrl: 'https://www.redtube.com',
@@ -3299,23 +3843,19 @@
             var doc = parser.parseFromString(html, 'text/html');
             var items = doc.querySelectorAll('li.videoblock_list, li.tm_video_block');
             var list = [];
-
             for (var i = 0; i < items.length; i++) {
               var item = items[i];
               var link = item.querySelector('a.video_link, a.tm_video_link, a');
               var img = item.querySelector('img');
               var titleEl = item.querySelector('.video_title a, .tm_video_title a, .video_title');
               var durEl = item.querySelector('.duration, .tm_video_duration');
-
               if (!link || !img) continue;
               var href = link.getAttribute('href') || '';
               if (!href || !/\/\d+/.test(href)) continue;
-
               var videoUrl = href.indexOf('http') === 0 ? href : 'https://www.redtube.com' + href;
               var pic = img.getAttribute('data-src') || img.getAttribute('data-thumb_url') || img.getAttribute('src') || '';
               var title = titleEl ? (titleEl.getAttribute('title') || titleEl.textContent || '').trim() : (img.getAttribute('alt') || 'Видео');
               var duration = durEl ? durEl.textContent.trim() : '';
-
               list.push({
                 name: title,
                 picture_direct: pic,
@@ -3327,7 +3867,6 @@
                 bookmark: {}
               });
             }
-
             if (list.length) {
               success({
                 results: Utils.fixList(list),
@@ -3354,7 +3893,6 @@
             if (d && d.format === 'mp4' && d.videoUrl) mp4Def = d;
             if (d && d.format === 'hls' && d.videoUrl) hlsDef = d;
           });
-
           var resolveDef = function (def, cb) {
             var mediaUrl = def.videoUrl.indexOf('http') === 0 ? def.videoUrl : 'https://www.redtube.com' + def.videoUrl;
             if (!def.remote) { cb({ 'Auto': mediaUrl }); return; }
@@ -3372,12 +3910,10 @@
               cb(map);
             }, function () { cb({}); }, { 'Referer': element.video, 'Accept': '*/*' });
           };
-
           var RT_REF = 'https://www.redtube.com/';
           var order = preferMp4() ? [mp4Def, hlsDef] : [hlsDef, mp4Def];
           order = order.filter(function (d) { return !!d; });
           var tried = 0;
-
           var next = function () {
             if (tried >= order.length) {
               error('Redtube: CDN отклоняет ссылки (410/403) для этого видео');
@@ -3400,7 +3936,6 @@
         });
       }
     },
-
     pornhub: {
       name: 'Pornhub',
       baseUrl: 'https://rt.pornhub.com',
@@ -3532,7 +4067,6 @@
             if (!items.length) items = doc.querySelectorAll('ul.videoList li[data-video-vkey]');
             if (!items.length) items = doc.querySelectorAll('li[data-video-vkey]');
             var list = [], seen = {};
-
             for (var i = 0; i < items.length; i++) {
               var item = items[i];
               var key = item.getAttribute('data-video-vkey') || '';
@@ -3541,12 +4075,10 @@
               var titleEl = item.querySelector('.title a');
               var durEl = item.querySelector('.duration');
               if (!img) continue;
-
               var pic = img.getAttribute('src') || img.getAttribute('data-path') || img.getAttribute('data-mediumthumb') || '';
               if (!pic || pic.indexOf('data:') === 0) pic = img.getAttribute('data-path') || img.getAttribute('data-mediumthumb') || '';
               var title = ((titleEl && (titleEl.getAttribute('title') || titleEl.textContent)) || img.getAttribute('alt') || '').replace(/\s+/g, ' ').trim() || 'Видео';
               var duration = durEl ? durEl.textContent.replace(/\s+/g, '').trim() : '';
-
               seen[key] = true;
               list.push({
                 name: title,
@@ -3559,9 +4091,7 @@
                 bookmark: {}
               });
             }
-
             if (!list.length) { error(); return; }
-
             var maxPage = page;
             var nums = doc.querySelectorAll('.pagination3 li.page_number a, .pagination3 li.page_current span');
             for (var n = 0; n < nums.length; n++) {
@@ -3571,7 +4101,6 @@
             var nextA = doc.querySelector('.pagination3 .page_next a[href]');
             var hasNext = !!(nextA && (nextA.getAttribute('href') || ''));
             var total = hasNext ? Math.max(maxPage, page + 1) : Math.max(maxPage, page);
-
             success({
               results: Utils.fixList(list),
               collection: true,
@@ -3594,7 +4123,6 @@
             var s = String(raw === undefined || raw === null ? '' : raw).replace(/p$/i, '');
             return /^\d+$/.test(s) ? s + 'p' : '';
           };
-
           var hlsMap = {}, hlsCount = 0, remoteDef = null;
           defs.forEach(function (d) {
             if (!d || !d.videoUrl) return;
@@ -3605,7 +4133,6 @@
               remoteDef = d;
             }
           });
-
           var loadMp4 = function (cb) {
             if (!remoteDef) { cb({}); return; }
             fetchJson(remoteDef.videoUrl, function (items) {
@@ -3620,13 +4147,11 @@
               cb(map);
             }, function () { cb({}); }, { 'Referer': element.video, 'Accept': '*/*' });
           };
-
           var variants = [];
           var mp4First = preferMp4();
           var addHls = function (cb) { cb(hlsCount ? hlsMap : {}); };
           var order = mp4First ? [loadMp4, addHls] : [addHls, loadMp4];
           var tried = 0;
-
           var next = function () {
             if (tried >= order.length) {
               error('Pornhub: CDN отклоняет ссылки для этого видео');
@@ -3648,7 +4173,6 @@
         }, { 'Accept-Language': 'ru-RU,ru;q=0.9', 'Cookie': 'accessAgeDisclaimerPH=1' });
       }
     },
-
     youporn: {
       name: 'YouPorn',
       baseUrl: 'https://www.youporn.com',
@@ -3689,23 +4213,19 @@
             var doc = parser.parseFromString(html, 'text/html');
             var items = doc.querySelectorAll('.video-box, [data-video-id]');
             var list = [];
-
             for (var i = 0; i < items.length; i++) {
               var item = items[i];
               var link = item.querySelector('a[href*="/watch/"]');
               var img = item.querySelector('img');
               var titleEl = item.querySelector('.video-box-title, .video-title-text, .tm_video_title');
               var durEl = item.querySelector('.video-duration, .duration');
-
               if (!link || !img) continue;
               var href = link.getAttribute('href') || '';
               if (href.indexOf('/watch/') === -1) continue;
-
               var videoUrl = href.indexOf('http') === 0 ? href : 'https://www.youporn.com' + href;
               var pic = img.getAttribute('data-src') || img.getAttribute('data-original') || img.getAttribute('src') || '';
               var title = titleEl ? titleEl.textContent.trim() : (img.getAttribute('alt') || 'Видео');
               var duration = durEl ? durEl.textContent.trim() : '';
-
               list.push({
                 name: title,
                 picture: pic,
@@ -3716,7 +4236,6 @@
                 bookmark: {}
               });
             }
-
             if (list.length) {
               success({
                 results: Utils.fixList(list),
@@ -3745,7 +4264,6 @@
             if (d && d.format === 'hls' && d.videoUrl) hlsDef = d;
             if (d && d.format === 'mp4' && d.videoUrl) mp4Def = d;
           });
-
           var resolveDef = function (def, cb) {
             var mediaUrl = def.videoUrl.indexOf('http') === 0 ? def.videoUrl : 'https://www.youporn.com' + def.videoUrl;
             if (!def.remote) { cb({ 'Auto': mediaUrl }); return; }
@@ -3763,13 +4281,11 @@
               cb(map);
             }, function () { cb({}); }, { 'Referer': element.video, 'Accept': '*/*' });
           };
-
           var YP_REF = 'https://www.youporn.com/';
           var order = preferMp4() ? [mp4Def, hlsDef] : [hlsDef, mp4Def];
           order = order.filter(function (d) { return !!d; });
           if (!order.length) { error('Потоки не найдены'); return; }
           var tried = 0;
-
           var next = function () {
             if (tried >= order.length) {
               error('YouPorn: CDN отклоняет ссылки (410/403) для этого видео');
@@ -3792,7 +4308,6 @@
         });
       }
     },
-
     xgroovy: {
       name: 'XGroovy',
       baseUrl: 'https://xgroovy.com',
@@ -3834,23 +4349,19 @@
             var doc = parser.parseFromString(html, 'text/html');
             var items = doc.querySelectorAll('.item[data-video-id]');
             var list = [];
-
             for (var i = 0; i < items.length; i++) {
               var item = items[i];
               var link = item.querySelector('a.popito, a[href*="/videos/"]');
               var img = item.querySelector('img.thumb, img');
               var titleEl = item.querySelector('.title');
               var durEl = item.querySelector('.duration');
-
               if (!link || !img) continue;
               var href = link.getAttribute('href') || '';
               if (!href) continue;
-
               var videoUrl = href.indexOf('http') === 0 ? href : 'https://xgroovy.com' + href;
               var pic = img.getAttribute('data-jpg') || img.getAttribute('data-src') || img.getAttribute('src') || '';
               var title = titleEl ? titleEl.textContent.trim() : (img.getAttribute('alt') || 'Видео');
               var duration = durEl ? durEl.textContent.trim() : '';
-
               list.push({
                 name: title,
                 picture: pic,
@@ -3861,7 +4372,6 @@
                 bookmark: {}
               });
             }
-
             if (list.length) {
               success({
                 results: Utils.fixList(list),
@@ -3897,7 +4407,6 @@
         });
       }
     },
-
     porntrex: {
       name: 'Porntrex',
       baseUrl: 'https://www.porntrex.com',
@@ -3938,24 +4447,20 @@
             var doc = parser.parseFromString(html, 'text/html');
             var items = doc.querySelectorAll('.porntrex-box, .video-item');
             var list = [];
-
             for (var i = 0; i < items.length; i++) {
               var item = items[i];
               var link = item.querySelector('a.video-list, a[href*="/video/"]');
               var img = item.querySelector('img.cover, img');
               var titleEl = item.querySelector('.title a, .title');
               var durEl = item.querySelector('.duration');
-
               if (!link || !img) continue;
               var href = link.getAttribute('href') || '';
               if (href.indexOf('/video/') === -1) continue;
-
               var videoUrl = href.indexOf('http') === 0 ? href : 'https://www.porntrex.com' + href;
               var pic = img.getAttribute('data-src') || img.getAttribute('src') || '';
               if (pic.indexOf('//') === 0) pic = 'https:' + pic;
               var title = titleEl ? titleEl.textContent.trim() : (img.getAttribute('alt') || 'Видео');
               var duration = durEl ? durEl.textContent.trim() : '';
-
               list.push({
                 name: title,
                 picture: pic,
@@ -3966,7 +4471,6 @@
                 bookmark: {}
               });
             }
-
             if (list.length) {
               success({
                 results: Utils.fixList(list),
@@ -3988,12 +4492,10 @@
           var alt2 = html.match(/video_alt_url2['"]?\s*:\s*['"]([^'"]+)['"]/);
           var alt1 = html.match(/video_alt_url['"]?\s*:\s*['"]([^'"]+)['"]/);
           var main = html.match(/video_url['"]?\s*:\s*['"]([^'"]+)['"]/);
-
           if (alt3 && alt3[1] && alt3[1].indexOf('http') === 0) qualityMap['2160p'] = alt3[1];
           if (alt2 && alt2[1] && alt2[1].indexOf('http') === 0) qualityMap['1080p'] = alt2[1];
           if (alt1 && alt1[1] && alt1[1].indexOf('http') === 0) qualityMap['720p'] = alt1[1];
           if (main && main[1] && main[1].indexOf('http') === 0) qualityMap['480p'] = main[1];
-
           var mainUrl = qualityDefault(qualityMap);
           if (mainUrl) success(mainUrl, qualityMap);
           else error('Ссылка на видео Porntrex не найдена');
@@ -4002,7 +4504,6 @@
         });
       }
     },
-
     chaturbate: {
       name: 'Chaturbate (Live)',
       baseUrl: 'https://chaturbate.com',
@@ -4034,7 +4535,6 @@
         var self = this;
         var page = params.page || 1;
         var q = String(params.search || '').trim();
-
         function done(rooms, totalPages) {
           if (!rooms.length) { error(); return; }
           success({
@@ -4043,20 +4543,17 @@
             total_pages: totalPages
           });
         }
-
         if (!q) {
           fetchJson(self.roomsUrl((page - 1) * 30, 30, params.cat, ''), function (json) {
             done(json && json.rooms || [], 50);
           }, error);
           return;
         }
-
         var words = q.toLowerCase().split(/\s+/);
         function match(r) {
           var hay = [r.username, r.display_name, r.subject, (r.tags || []).join(' ')].join(' ').toLowerCase();
           return words.every(function (w) { return hay.indexOf(w) !== -1; });
         }
-
         function userCard(cb) {
           if (page > 1 || !/^[A-Za-z0-9_@\-]+$/.test(q)) { cb(null); return; }
           fetchJson('https://chaturbate.com/api/chatvideocontext/' + encodeURIComponent(q.replace(/^@/, '')) + '/', function (d) {
@@ -4070,7 +4567,6 @@
             } else cb(null);
           }, function () { cb(null); });
         }
-
         function merge(card, rooms, totalPages) {
           if (card) {
             rooms = rooms.filter(function (r) { return String(r.username).toLowerCase() !== String(card.username).toLowerCase(); });
@@ -4078,18 +4574,15 @@
           }
           done(rooms, totalPages);
         }
-
         userCard(function (card) {
           fetchJson(self.roomsUrl((page - 1) * 90, 90, params.cat, q), function (json) {
             var rooms = json && json.rooms || [];
             var matched = rooms.filter(match);
-
             if (rooms.length && matched.length >= rooms.length * 0.5) {
               merge(card, rooms, 50);
               return;
             }
             if (page > 1) { merge(card, [], 1); return; }
-
             var found = matched.slice(), seen = {}, i = 1, MAX = 15;
             found.forEach(function (r) { seen[r.username] = 1; });
             (function next() {
@@ -4128,7 +4621,6 @@
         }, function () { cb(null); });
       }
     },
-
     cam4: {
       name: 'Cam4 (Live)',
       baseUrl: 'https://www.cam4.com',
@@ -4206,7 +4698,6 @@
         var gender = params.cat || 'female';
         var order = params.sort || 'trending';
         var q = (params.search || '').toLowerCase();
-
         var finish = function (items, total) {
           var list = self.makeList(items, q);
           if (!list.length) return false;
@@ -4214,7 +4705,6 @@
           success({ results: Utils.fixList(list), collection: true, total_pages: pages || 1 });
           return true;
         };
-
         var legacy = function () {
           var url = 'https://www.cam4.com/directoryCams?directoryJson=true&online=true&page=' + page;
           if (params.cat) url += '&gender=' + encodeURIComponent(params.cat);
@@ -4240,7 +4730,6 @@
             else error();
           }, error);
         };
-
         var viaHtml = function () {
           var url = 'https://www.cam4.com/' + gender + (page > 1 ? '?page=' + page : '');
           fetchText(url, function (html) {
@@ -4250,7 +4739,6 @@
             legacy();
           }, legacy);
         };
-
         var query = 'query q($input: BroadcastsInput){broadcasts(input: $input){total items{... on BroadcastItem{id username country gender viewers showType profileImageURL preview{sourceType src poster orientation} tags{name}}}}}';
         var variables = { input: { cursor: { first: self.perPage, offset: self.perPage * (page - 1) }, filters: [], gender: gender, orderBy: order } };
         var gqlUrl = 'https://www.cam4.com/graph?operationName=q&query=' + encodeURIComponent(query) + '&variables=' + encodeURIComponent(JSON.stringify(variables));
@@ -4306,7 +4794,6 @@
         this.roomStatus(element, function (r) { cb(r && r.picture ? r.picture : null); });
       }
     },
-
     bongacams: {
       name: 'BongaCams (Live)',
       baseUrl: 'https://ru20.bongacams.com',
@@ -4390,7 +4877,6 @@
           (category ? '&category=' + encodeURIComponent(category) : '') +
           '&is_mobile=true&limit=' + this.perPage + '&offset=' + (this.perPage * (page - 1));
         if (params.search) url += '&model_search%5Bdisplay_name%5D%5Btext%5D=' + encodeURIComponent(params.search) + '&_online_filter=0';
-
         var viaHtml = function () {
           if (page > 1) { error(); return; }
           fetchText(self.baseUrl + '/', function (html) {
@@ -4419,7 +4905,6 @@
             else error();
           }, error);
         };
-
         fetchJson(url, function (json) {
           var models = json && (json.models || (json.data && json.data.models));
           if (!models || !models.length) { viaHtml(); return; }
@@ -4502,7 +4987,6 @@
           if (!user || !element.esid) { error('Нет данных стрима'); return; }
           master = self.hlsUrl(element.esid, user);
         }
-
         var playMaster = function (url, onfail) {
           fetchText(url, function (txt) {
             if (!txt || txt.indexOf('#EXTM3U') === -1) { onfail(); return; }
@@ -4520,9 +5004,7 @@
           }, onfail, { 'Accept': '*/*' });
         };
         var fail = function () { error(offline); };
-
         if (!user) { playMaster(master, fail); return; }
-
         var saved = !!((element.bookmark && element.bookmark.uid) || element.history_uid);
         if (saved) {
           self.findHost(user, function (host) {
@@ -4532,7 +5014,6 @@
           });
           return;
         }
-
         playMaster(master, function () {
           self.findHost(user, function (host) {
             var fresh = host ? self.hlsUrl(host, user) : '';
@@ -4542,7 +5023,6 @@
         });
       }
     },
-
     stripchat: {
       name: 'Stripchat (Live)',
       baseUrl: 'https://stripchat.com',
@@ -4737,7 +5217,6 @@
         var sort = params.sort || 'viewersRating';
         var q = (params.search || '').toLowerCase();
         var offset = self.perPage * (page - 1);
-
         var finish = function (json) {
           var models = json && json.models;
           if (!models || !models.length) return false;
@@ -4751,7 +5230,6 @@
           });
           return true;
         };
-
         var viaPost = function () {
           self.postJson(self.baseUrl + '/api/front/models', {
             removeShows: false, recInFeatured: false, favoriteIds: [], watchedIds: [],
@@ -4761,7 +5239,6 @@
             if (!finish(json)) error();
           }, error);
         };
-
         var url = self.baseUrl + '/api/front/models?limit=' + self.perPage + '&offset=' + offset +
           '&primaryTag=' + encodeURIComponent(tag) + '&sortBy=' + encodeURIComponent(sort) +
           (subTag ? '&filterGroupTags=' + encodeURIComponent(JSON.stringify([[subTag]])) + '&parentTag=' + encodeURIComponent(subTag) : '');
@@ -4921,7 +5398,6 @@
         }, function () { resolve(false); });
       }
     },
-
     camsoda: {
       name: 'CamSoda (Live)',
       baseUrl: 'https://www.camsoda.com',
@@ -5362,11 +5838,9 @@
         var tag = params.cat || '';
         var isNew = params.sort === 'new';
         var q = String(params.search || '').trim().toLowerCase();
-
         var pages = function (total, per) {
           return total ? Math.min(Math.ceil(total / (per || self.perPage)), 30) : 30;
         };
-
         if (!q) {
           self.fetchPage(gender, tag, isNew, page, function (users, total, per) {
             var list = users ? self.makeList(users, '') : [];
@@ -5375,7 +5849,6 @@
           });
           return;
         }
-
         if (page > 1) { error(); return; }
         var found = [], seen = {}, MAXP = 6;
         var add = function (items) {
@@ -5482,7 +5955,6 @@
         }, true);
       }
     },
-
     archivebate: {
       name: 'Archivebate (записи)',
       baseUrl: 'https://archivebate.com',
@@ -5700,7 +6172,6 @@
         var self = this;
         var url = element.video;
         var reasons = [];
-
         var useHtml = function (html, via) {
           if (!html) { reasons.push(via + ': пустой ответ'); return false; }
           if (looksBlocked(html)) { reasons.push(via + ': Cloudflare'); return false; }
@@ -5712,7 +6183,6 @@
           mixdropResolve(f.embed, BASE, success, error);
           return true;
         };
-
         var steps = [
           function (nextStep) {
             quickGet(url, { 'Referer': BASE, 'Accept': 'text/html,application/xhtml+xml' }, function (html) {
@@ -5758,7 +6228,6 @@
         run();
       }
     },
-
     showcamrips: {
       name: 'ShowCamRips (записи)',
       baseUrl: 'https://www.showcamrips.com',
@@ -5801,23 +6270,19 @@
           var href = absUrl(link.getAttribute('href') || '', BASE);
           if (href.indexOf('/show-cam-sex-movies/') === -1 || seen[href]) continue;
           seen[href] = true;
-
           var id = link.getAttribute('data-id') || '';
           if (!id) { var im = /\/(\d+)-/.exec(href); id = im ? im[1] : ''; }
           var img = link.querySelector('img');
           var pic = img ? (img.getAttribute('data-tn') || '') : '';
           if (!pic && id) pic = 'https://www.showpicmoi.com/img/' + id + '.jpg';
           if (!pic && img) pic = img.getAttribute('src') || '';
-
           var raw = (link.getAttribute('title') || '').trim();
           if (!raw) { var h3 = item.querySelector('h3.title'); raw = h3 ? h3.textContent.replace(/\s+/g, ' ').trim() : ''; }
           var name = raw || 'Запись';
           var m = /^(\S+)\s+(\S+)\s+webcam rip\s+(\d{4})\.(\d{2})\.(\d{2})_(\d{2})\.(\d{2})/i.exec(raw);
           if (m) name = m[1] + ' · ' + m[2] + ' · ' + m[5] + '.' + m[4] + '.' + m[3] + ' ' + m[6] + ':' + m[7];
-
           var durEl = item.querySelector('.dur');
           var dm = /(\d{1,2}:\d{2}(?::\d{2})?)/.exec(durEl ? durEl.textContent : '');
-
           list.push({
             name: name,
             picture: absUrl(pic, BASE),
@@ -6092,7 +6557,6 @@
         var BASE = 'https://www.showcamrips.com/';
         var self = Sources.showcamrips;
         var reasons = [];
-
         var finish = function (found, via) {
           var qualityMap = {};
           var k;
@@ -6102,7 +6566,6 @@
           if (!mainUrl) for (k in found.map) { mainUrl = found.map[k]; }
           success(mainUrl, qualityMap, { headers: { 'Referer': BASE } });
         };
-
         fetchText(element.video, function (html) {
           var h = String(html || '').replace(/&amp;/g, '&');
           var im = /(?:loading_video|play)\.php\?idd=(\d+)&vv=(\d+)/i.exec(h);
@@ -6112,12 +6575,10 @@
           }
           var loadingUrl = BASE + 'loading_video.php?idd=' + im[1] + '&vv=' + im[2];
           var playUrl = BASE + 'play.php?idd=' + im[1] + '&vv=' + im[2];
-
           fetchText(playUrl, function (play) {
             var p = String(play || '');
             var found = self.findStreams(p, playUrl);
             if (found.count || found.hls) { finish(found, 'play.php'); return; }
-
             var fm = /<iframe[^>]+src=["']([^"']+)["']/i.exec(p);
             if (!fm) {
               error('ShowCamRips: в play.php нет ссылки на поток');
@@ -6139,7 +6600,6 @@
         }, { 'Referer': BASE });
       }
     },
-
     onscreens: {
       name: 'OnScreens (записи)',
       baseUrl: 'https://www.onscreens.me',
@@ -6259,7 +6719,6 @@
           cursor = (self.cursors[key] || {})[page - 1] || '';
           if (!cursor) { error(); return; }
         }
-
         function mapVideo(v) {
           var ip = v.image_poster || {};
           return {
@@ -6283,7 +6742,6 @@
           (self.cursors[key] = self.cursors[key] || {})[page] = next;
           success({ results: Utils.fixList(list), collection: true, total_pages: next ? 1000 : page });
         }
-
         if (q) {
           var surl = self.baseUrl + '/v1/enhanced-search?q=' + encodeURIComponent(q) +
             '&limit=' + self.perPage + '&sort=' + encodeURIComponent(sort);
@@ -6302,13 +6760,11 @@
           }, error, { 'Accept': 'application/json' });
           return;
         }
-
         var tag = cat || plat;
         var filterPlat = cat && plat;
         var want = filterPlat ? self.perPage : 24;
         var collected = [];
         var guard = 0;
-
         function pull(cur) {
           var u = tag
             ? self.baseUrl + '/v1/tag/' + encodeURIComponent(tag) + '?limit=24&cursor=' + encodeURIComponent(cur)
@@ -6333,7 +6789,6 @@
         }
         pull(cursor);
       },
-
       rot13: function (str) {
         return str.replace(/[a-zA-Z]/g, function (c) {
           var b = c <= 'Z' ? 65 : 97;
@@ -6414,7 +6869,6 @@
         }, function () { error('Страница видео недоступна'); }, { 'Accept': 'text/html,*/*' });
       }
     },
-
     upornia: {
       name: 'Upornia',
       baseUrl: 'https://upornia.com',
@@ -6511,7 +6965,6 @@
         }, { 'Accept': 'application/json, text/plain, */*' });
       }
     },
-
     eporner_gay: {
       name: 'Eporner Gay',
       baseUrl: 'https://www.eporner.com',
@@ -6564,7 +7017,6 @@
         }, error);
       }
     },
-
     xxxi: {
       name: 'XXXi.porn',
       baseUrl: 'https://xxxi.porn',
@@ -6604,20 +7056,17 @@
             var doc = parser.parseFromString(html, 'text/html');
             var items = doc.querySelectorAll('.item');
             var list = [];
-
             for (var i = 0; i < items.length; i++) {
               var item = items[i];
               var link = item.querySelector('a[href*="/video/"]');
               var img = item.querySelector('img');
               var durEl = item.querySelector('.duration');
-
               if (!link || !img) continue;
               var href = link.getAttribute('href') || '';
               var videoUrl = href.indexOf('http') === 0 ? href : 'https://xxxi.porn' + href;
               var pic = img.getAttribute('data-webp') || img.getAttribute('data-original') || img.getAttribute('src') || '';
               var title = (link.getAttribute('title') || img.getAttribute('alt') || 'Видео').trim();
               var duration = durEl ? durEl.textContent.trim() : '';
-
               list.push({
                 name: title,
                 picture: pic,
@@ -6628,7 +7077,6 @@
                 bookmark: {}
               });
             }
-
             if (list.length) {
               success({
                 results: Utils.fixList(list),
@@ -6649,11 +7097,9 @@
           var alt2 = html.match(/video_alt_url2['"]?\s*:\s*['"]([^'"]+)['"]/);
           var alt1 = html.match(/video_alt_url['"]?\s*:\s*['"]([^'"]+)['"]/);
           var main = html.match(/video_url['"]?\s*:\s*['"]([^'"]+)['"]/);
-
           if (alt2 && alt2[1] && alt2[1].indexOf('http') === 0) qualityMap['1080p'] = alt2[1];
           if (alt1 && alt1[1] && alt1[1].indexOf('http') === 0) qualityMap['720p'] = alt1[1];
           if (main && main[1] && main[1].indexOf('http') === 0) qualityMap['480p'] = main[1];
-
           var mainUrl = qualityDefault(qualityMap);
           if (mainUrl) success(mainUrl, qualityMap);
           else error('Ссылка на видео XXXi не найдена');
@@ -6662,7 +7108,6 @@
         });
       }
     },
-
     porno365: {
       name: '7Porno365',
       baseUrl: 'http://7porno365.fun',
@@ -6693,21 +7138,18 @@
             var doc = parser.parseFromString(html, 'text/html');
             var items = doc.querySelectorAll('li.video_block');
             var list = [];
-
             for (var i = 0; i < items.length; i++) {
               var item = items[i];
               var link = item.querySelector('a.image, a[href*="/movie/"]');
               var img = item.querySelector('img');
               var titleEl = item.querySelector('p');
               var durEl = item.querySelector('.duration');
-
               if (!link || !img) continue;
               var href = link.getAttribute('href') || '';
               var videoUrl = href.indexOf('http') === 0 ? href : 'http://7porno365.fun' + href;
               var pic = img.getAttribute('data-src') || img.getAttribute('src') || '';
               var title = titleEl ? titleEl.textContent.trim() : (img.getAttribute('alt') || 'Видео');
               var duration = durEl ? durEl.textContent.trim() : '';
-
               list.push({
                 name: title,
                 picture: pic,
@@ -6718,7 +7160,6 @@
                 bookmark: {}
               });
             }
-
             if (list.length) {
               success({
                 results: Utils.fixList(list),
@@ -6751,7 +7192,6 @@
         });
       }
     },
-
     rusuchka: {
       name: 'Rusuchka',
       baseUrl: 'https://rusuchka.com',
@@ -6786,25 +7226,21 @@
             var doc = parser.parseFromString(html, 'text/html');
             var items = doc.querySelectorAll('a.cards__item');
             var list = [];
-
             for (var i = 0; i < items.length; i++) {
               var link = items[i];
               var href = link.getAttribute('href') || '';
               if (!href) continue;
               var videoUrl = href.indexOf('http') === 0 ? href : 'https://rusuchka.com' + href;
-
               var img = link.querySelector('img');
               var srcEl = link.querySelector('source');
               var pic = '';
               if (srcEl) pic = srcEl.getAttribute('data-srcset') || srcEl.getAttribute('srcset') || '';
               if (!pic && img) pic = img.getAttribute('data-src') || img.getAttribute('src') || '';
               pic = pic.split(' ')[0];
-
               var holder = link.querySelector('.cards__img-holder');
               var previewUrl = holder ? (holder.getAttribute('data-preview') || '') : '';
               var durEl = link.querySelector('.duration, .cards__duration');
               var title = (link.getAttribute('title') || (img ? img.getAttribute('alt') : '') || 'Видео').trim();
-
               list.push({
                 name: title,
                 picture: pic,
@@ -6816,7 +7252,6 @@
                 bookmark: {}
               });
             }
-
             if (list.length) {
               success({
                 results: Utils.fixList(list),
@@ -6837,11 +7272,9 @@
           var alt2 = html.match(/video_alt_url2['"]?\s*:\s*['"]([^'"]+)['"]/);
           var alt1 = html.match(/video_alt_url['"]?\s*:\s*['"]([^'"]+)['"]/);
           var main = html.match(/video_url['"]?\s*:\s*['"]([^'"]+)['"]/);
-
           if (alt2 && alt2[1] && alt2[1].indexOf('http') === 0) qualityMap['1080p'] = alt2[1];
           if (alt1 && alt1[1] && alt1[1].indexOf('http') === 0) qualityMap['720p'] = alt1[1];
           if (main && main[1] && main[1].indexOf('http') === 0) qualityMap['480p'] = main[1];
-
           var mainUrl = qualityDefault(qualityMap);
           if (mainUrl) success(mainUrl, qualityMap);
           else error('Ссылка на видео Rusuchka не найдена');
@@ -6850,7 +7283,6 @@
         });
       }
     },
-
     porno666: {
       name: 'Porno666',
       baseUrl: 'https://porno666.link',
@@ -6887,13 +7319,11 @@
             var doc = parser.parseFromString(html, 'text/html');
             var items = doc.querySelectorAll('.item');
             var list = [];
-
             for (var i = 0; i < items.length; i++) {
               var item = items[i];
               var link = item.querySelector('a[href*="/video/"]');
               var img = item.querySelector('img');
               var durEl = item.querySelector('.duration');
-
               if (!link || !img) continue;
               var href = link.getAttribute('href') || '';
               var videoUrl = href.indexOf('http') === 0 ? href : 'https://porno666.link' + href;
@@ -6901,7 +7331,6 @@
               if (pic.indexOf('/images/') !== -1) pic = img.getAttribute('data-original') || '';
               var previewUrl = img.getAttribute('data-preview') || '';
               var title = (link.getAttribute('title') || img.getAttribute('alt') || 'Видео').trim();
-
               list.push({
                 name: title,
                 picture: pic,
@@ -6913,7 +7342,6 @@
                 bookmark: {}
               });
             }
-
             if (list.length) {
               success({
                 results: Utils.fixList(list),
@@ -6934,11 +7362,9 @@
           var alt2 = html.match(/video_alt_url2['"]?\s*:\s*['"]([^'"]+)['"]/);
           var alt1 = html.match(/video_alt_url['"]?\s*:\s*['"]([^'"]+)['"]/);
           var main = html.match(/video_url['"]?\s*:\s*['"]([^'"]+)['"]/);
-
           if (alt2 && alt2[1] && alt2[1].indexOf('http') === 0) qualityMap['1080p'] = alt2[1];
           if (alt1 && alt1[1] && alt1[1].indexOf('http') === 0) qualityMap['720p'] = alt1[1];
           if (main && main[1] && main[1].indexOf('http') === 0) qualityMap['480p'] = main[1];
-
           var mainUrl = qualityDefault(qualityMap);
           if (mainUrl) success(mainUrl, qualityMap);
           else error('Ссылка на видео Porno666 не найдена');
@@ -6947,7 +7373,6 @@
         });
       }
     },
-
     tnaflix: {
       name: 'TNAFlix',
       baseUrl: 'https://www.tnaflix.com',
@@ -6987,12 +7412,10 @@
             var doc = parser.parseFromString(html, 'text/html');
             var items = doc.querySelectorAll('a.video-thumb');
             var list = [];
-
             for (var i = 0; i < items.length; i++) {
               var link = items[i];
               var href = link.getAttribute('href') || '';
               if (!href || href.indexOf('/video') === -1) continue;
-
               var videoUrl = href.indexOf('http') === 0 ? href : 'https://www.tnaflix.com' + href;
               var img = link.querySelector('img');
               var pic = img ? (img.getAttribute('data-src') || img.getAttribute('src') || '') : '';
@@ -7000,7 +7423,6 @@
               var previewUrl = link.getAttribute('data-trailer') || '';
               var parent = link.parentElement;
               var durEl = parent ? parent.querySelector('.video-duration, .duration, .badge') : null;
-
               list.push({
                 name: title.trim(),
                 picture: pic,
@@ -7012,7 +7434,6 @@
                 bookmark: {}
               });
             }
-
             if (list.length) {
               success({
                 results: Utils.fixList(list),
@@ -7047,7 +7468,6 @@
         });
       }
     },
-
     pornone: {
       name: 'PornOne',
       baseUrl: 'https://pornone.com',
@@ -7088,12 +7508,10 @@
             var doc = parser.parseFromString(html, 'text/html');
             var items = doc.querySelectorAll('a.videocard');
             var list = [];
-
             for (var i = 0; i < items.length; i++) {
               var link = items[i];
               var href = link.getAttribute('href') || '';
               if (!href) continue;
-
               var videoUrl = href.indexOf('http') === 0 ? href : 'https://pornone.com' + href;
               var imgs = link.querySelectorAll('img');
               var pic = '';
@@ -7110,9 +7528,7 @@
               var durEl = link.querySelector('.durlabel');
               var titleEl = link.querySelector('.videotitle, .title');
               if (titleEl && titleEl.textContent.trim()) title = titleEl.textContent.trim();
-
               if (!pic) continue;
-
               list.push({
                 name: (title || 'Видео').trim(),
                 picture: pic,
@@ -7123,7 +7539,6 @@
                 bookmark: {}
               });
             }
-
             if (list.length) {
               success({
                 results: Utils.fixList(list),
@@ -7142,7 +7557,6 @@
         var PO_REF = 'https://pornone.com/';
         var PO_HDR = { 'Referer': PO_REF, 'Origin': 'https://pornone.com' };
         try { if (xhIsAndroid() && navigator.userAgent) PO_HDR['User-Agent'] = navigator.userAgent; } catch (e) { }
-
         var parse = function (html) {
           var map = {};
           var seen = {};
@@ -7181,14 +7595,12 @@
           keys.forEach(function (k) { ordered[k] = map[k]; });
           return ordered;
         };
-
         var fallback = null;
         var maxQ = function (m) {
           var mx = 0;
           for (var k in m) { var n = parseInt(k, 10) || 0; if (n > mx) mx = n; }
           return mx;
         };
-
         var finish = function (html, how, onFail) {
           var map = parse(html);
           var mainUrl = qualityDefault(map);
@@ -7204,7 +7616,6 @@
             success(mainUrl, map, { headers: PO_HDR });
           }, PO_REF);
         };
-
         var viaEmbed = function (onFail) {
           var idm = String(element.video).match(/\/(\d+)\/?(?:[?#].*)?$/);
           if (!idm) { onFail('нет id видео'); return; }
@@ -7226,7 +7637,6 @@
             }, false, { dataType: 'text', timeout: 15000, headers: { 'Referer': PO_REF, 'Accept': 'text/html,*/*;q=0.8' } });
           } catch (ex) { bad('embed: исключение'); }
         };
-
         var viaXhr = function (onFail) {
           var done = false;
           var bad = function (why) { if (done) return; done = true; onFail(why); };
@@ -7243,7 +7653,6 @@
             x.send();
           } catch (e) { bad('XHR: исключение'); }
         };
-
         var viaWorker = function (onFail) {
           fetchWorkerFirst(element.video, function (html) {
             finish(html, 'воркер', onFail);
@@ -7251,7 +7660,6 @@
             onFail('страница не загрузилась');
           }, { 'Referer': PO_REF });
         };
-
         var steps = [viaEmbed, viaXhr, viaWorker];
         var reasons = [];
         var run = function (n) {
@@ -7265,7 +7673,6 @@
         run(0);
       }
     },
-
     ebalovo: {
       name: 'Ebalovo',
       baseUrl: 'https://mod.ebalovo.click',
@@ -7551,7 +7958,6 @@
         var ua = '';
         try { if (navigator.userAgent) ua = navigator.userAgent; } catch (e) { }
         var CH_UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Mobile Safari/537.36';
-
         var cookiesFrom = function (h) {
           var jar = {}, order = [];
           var push = function (v) {
@@ -7567,7 +7973,6 @@
           else if (h && typeof h === 'object') Object.keys(h).forEach(function (k) { if (/^set-cookie2?$/i.test(k)) push(h[k]); });
           return order.map(function (n) { return n + '=' + jar[n]; }).join('; ');
         };
-
         var parse = function (html) {
           var grab = function (key) {
             var m = String(html).match(new RegExp('\\b' + key + '\\s*:\\s*[\'"]([^\'"]*)[\'"]'));
@@ -7598,7 +8003,6 @@
           keys.forEach(function (k) { ordered[k] = map[k]; });
           return ordered;
         };
-
         var probe = function (url, hdr, done) {
           var fin = false;
           var end = function (ok, code) { if (!fin) { fin = true; done(ok, code); } };
@@ -7613,7 +8017,6 @@
             }, false, { dataType: 'text', timeout: 8000, headers: hdr });
           } catch (ex) { end(true, 'исключение'); }
         };
-
         var finish = function (html) {
           var map = parse(html);
           var keys = Object.keys(map);
@@ -7657,7 +8060,6 @@
           };
           next();
         };
-
         var hdr0 = { 'Referer': base + '/', 'Accept': 'text/html,*/*;q=0.8', 'Accept-Language': 'ru-RU,ru;q=0.7', 'User-Agent': CH_UA };
         var fired = false;
         var viaFetch = function () {
@@ -7691,7 +8093,6 @@
         }
       }
     },
-
     strip2: {
       name: 'Strip2',
       baseUrl: 'https://vps402.strip2.co',
@@ -7749,18 +8150,15 @@
           var key = (videoUrl.match(/\/video\/(\d+)/) || [])[1] || videoUrl;
           if (seen[key]) continue;
           seen[key] = true;
-
           var pic = self.absUrl(img.getAttribute('data-s') || img.getAttribute('data-src') || img.getAttribute('data-original'));
           if (!pic) pic = self.absUrl(img.getAttribute('src'));
           if (!pic) {
             var ss = (img.getAttribute('srcset') || '').split(',')[0].replace(/^\s+|\s+$/g, '').split(/\s+/)[0];
             pic = self.absUrl(ss);
           }
-
           var tEl = item.querySelector('.tile_descr_2l a, .tile_descr_2l');
           var title = (tEl ? tEl.textContent : '').replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '');
           if (!title) title = (img.getAttribute('alt') || img.getAttribute('aria-label') || 'Видео').replace(/^\s+|\s+$/g, '');
-
           var previewUrl = '';
           var vt = img.getAttribute('data-vt');
           if (vt) {
@@ -7774,7 +8172,6 @@
           }
           var dEl = item.querySelector('.fd');
           var dur = dEl ? dEl.textContent.replace(/\s+/g, '') : '';
-
           list.push({
             name: title,
             picture: pic,
@@ -7819,7 +8216,6 @@
       loadList: function (params, success, error) {
         var self = this;
         self.loadCategories();
-
         var done = function (html, isSearch, q) {
           try {
             var r = self.parseList(html);
@@ -7833,7 +8229,6 @@
             return true;
           } catch (e) { return false; }
         };
-
         if (params.search && (parseInt(params.page, 10) || 1) === 1) {
           var q = String(params.search).replace(/^\s+|\s+$/g, '');
           var viaTag = function () {
@@ -7851,7 +8246,6 @@
           } catch (e) { viaTag(); }
           return;
         }
-
         fetchText(this.buildUrl(params), function (html) {
           if (!done(html, !!params.search, String(params.search || '').replace(/^\s+|\s+$/g, ''))) error();
         }, error);
@@ -7887,7 +8281,6 @@
         });
       }
     },
-
     xvideos_gay: {
       name: 'XVideos Gay',
       baseUrl: 'https://www.xvideos.com',
@@ -7911,7 +8304,6 @@
         Sources.xvideos.loadList.call(this, params, success, error);
       }
     },
-
     wowxxx: {
       name: 'WowXXX',
       baseUrl: 'https://www.wowxxx.to',
@@ -7951,16 +8343,13 @@
             var doc = parser.parseFromString(html, 'text/html');
             var items = doc.querySelectorAll('.item');
             var list = [];
-
             for (var i = 0; i < items.length; i++) {
               var item = items[i];
               var link = item.querySelector('a.thumb_img, a[href*="/videos/"]');
               var img = item.querySelector('img');
               if (!link || !img) continue;
-
               var href = link.getAttribute('href') || '';
               if (!href || href.indexOf('/videos/') === -1) continue;
-
               var videoUrl = href.indexOf('http') === 0 ? href : 'https://www.wowxxx.to' + href;
               var pic = img.getAttribute('data-src') || img.getAttribute('data-original') || img.getAttribute('src') || '';
               if (pic.indexOf('data:image') === 0) {
@@ -7970,7 +8359,6 @@
               var previewUrl = wrap ? (wrap.getAttribute('data-preview') || '') : '';
               var durEl = item.querySelector('.duration, .time');
               var title = (link.getAttribute('title') || img.getAttribute('alt') || 'Видео').trim();
-
               list.push({
                 name: title,
                 picture: pic,
@@ -7982,7 +8370,6 @@
                 bookmark: {}
               });
             }
-
             if (list.length) {
               success({
                 results: Utils.fixList(list),
@@ -8023,7 +8410,6 @@
         });
       }
     },
-
     xvideos_trans: {
       name: 'XVideos Trans',
       baseUrl: 'https://www.xvideos.com',
@@ -8047,7 +8433,6 @@
         Sources.xvideos.loadList.call(this, params, success, error);
       }
     },
-
     rusoska: {
       name: 'Rusoska',
       baseUrl: 'https://m.rusoska.live',
@@ -8085,19 +8470,16 @@
             var doc = parser.parseFromString(html, 'text/html');
             var items = doc.querySelectorAll('.item');
             var list = [];
-
             for (var i = 0; i < items.length; i++) {
               var item = items[i];
               var link = item.querySelector('a[href*="/video/"]');
               var img = item.querySelector('img');
               var durEl = item.querySelector('.duration, .time');
-
               if (!link || !img) continue;
               var href = link.getAttribute('href') || '';
               var videoUrl = href.indexOf('http') === 0 ? href : 'https://m.rusoska.live' + href;
               var pic = img.getAttribute('data-webp') || img.getAttribute('data-original') || img.getAttribute('src') || '';
               var title = (link.getAttribute('title') || img.getAttribute('alt') || 'Видео').trim();
-
               list.push({
                 name: title,
                 picture: pic,
@@ -8108,7 +8490,6 @@
                 bookmark: {}
               });
             }
-
             if (list.length) {
               success({
                 results: Utils.fixList(list),
@@ -8149,7 +8530,6 @@
         });
       }
     },
-
     tvoeporno: {
       name: 'TvoePorno',
       baseUrl: 'https://m.tvoe-porno8.click',
@@ -8234,7 +8614,6 @@
         });
       }
     },
-
     pornk: {
       name: 'Pornk',
       baseUrl: 'https://ps.pornk.top',
@@ -8332,7 +8711,6 @@
         });
       }
     },
-
     trahkino: {
       name: 'Trahkino',
       baseUrl: 'https://trahkino.me',
@@ -8399,7 +8777,6 @@
         });
       }
     },
-
     whoreshub: {
       name: 'WhoresHub',
       baseUrl: 'https://www.whoreshub.com',
@@ -8494,7 +8871,6 @@
         });
       }
     },
-
     pornoblesk: {
       name: 'PornoBlesk',
       baseUrl: 'https://wvw.pornoblesk.art',
@@ -8595,7 +8971,6 @@
         });
       }
     },
-
     rusvideos: {
       name: 'RusVideos',
       baseUrl: 'https://rusvideos.net',
@@ -8730,7 +9105,6 @@
         });
       }
     },
-
     ggporevo: {
       name: 'GGPorevo',
       baseUrl: 'https://aaa.ggporevo.art',
@@ -8836,7 +9210,6 @@
         });
       }
     },
-
     spankbang: {
       name: 'SpankBang',
       baseUrl: 'https://spankbang.party',
@@ -8881,30 +9254,24 @@
             var items = doc.querySelectorAll('[data-testid="video-item"], .js-video-item');
             var list = [];
             var seen = {};
-
             for (var i = 0; i < items.length; i++) {
               var item = items[i];
               var link = item.querySelector('a[href*="/video/"]');
               var img = item.querySelector('img');
               if (!link || !img) continue;
-
               var href = link.getAttribute('href') || '';
               if (!href || seen[href]) continue;
               seen[href] = true;
-
               var videoUrl = href.indexOf('http') === 0 ? href : 'https://spankbang.party' + href;
               var pic = img.getAttribute('src') || img.getAttribute('data-src') || '';
               if (pic.indexOf('//') === 0) pic = 'https:' + pic;
               pic = pic.replace('/w:300/', '/w:500/');
-
               var srcEl = item.querySelector('video source');
               var previewUrl = srcEl ? (srcEl.getAttribute('data-src') || srcEl.getAttribute('src') || '') : '';
               if (previewUrl.indexOf('//') === 0) previewUrl = 'https:' + previewUrl;
-
               var durEl = item.querySelector('[data-testid="video-item-length"]');
               var titleEl = item.querySelector('p a[title], a[title][href*="/video/"]');
               var title = ((titleEl && titleEl.getAttribute('title')) || img.getAttribute('alt') || 'Видео').trim();
-
               list.push({
                 name: title,
                 picture: pic,
@@ -8916,7 +9283,6 @@
                 bookmark: {}
               });
             }
-
             if (list.length) {
               success({
                 results: Utils.fixList(list),
@@ -8935,19 +9301,16 @@
         fetchText(element.video, function (html) {
           var block = html.match(/var\s+stream_data\s*=\s*(\{[\s\S]*?\});/);
           var data = block ? block[1] : html;
-
           function first(key) {
             var m = data.match(new RegExp("['\"]" + key + "['\"]\\s*:\\s*\\[\\s*['\"]([^'\"]+)['\"]"));
             return m ? m[1].replace(/\\\//g, '/').replace(/&amp;/g, '&') : '';
           }
-
           var mp4Map = {};
           [['4k', '2160p'], ['1080p', '1080p'], ['720p', '720p'], ['480p', '480p'], ['320p', '320p'], ['240p', '240p']].forEach(function (q) {
             var u = first(q[0]);
             if (u) mp4Map[q[1]] = u;
           });
           var hls = first('m3u8');
-
           var qualityMap = {};
           var mainUrl = '';
           if (preferMp4() && Object.keys(mp4Map).length) {
@@ -8962,7 +9325,6 @@
             for (var k3 in mp4Map) qualityMap[k3] = mp4Map[k3];
             mainUrl = qualityDefault(mp4Map);
           }
-
           if (mainUrl) success(mainUrl, qualityMap);
           else error('Ссылка на видео SpankBang не найдена');
         }, function () {
@@ -8970,7 +9332,6 @@
         });
       }
     },
-
     youjizz: {
       name: 'YouJizz',
       baseUrl: 'https://www.youjizz.com',
@@ -9016,29 +9377,23 @@
             var items = doc.querySelectorAll('.video-thumb');
             var list = [];
             var seen = {};
-
             for (var i = 0; i < items.length; i++) {
               var item = items[i];
               var link = item.querySelector('a.frame[href*="/videos/"], a[href*="/videos/"]');
               var img = item.querySelector('img');
               if (!link || !img) continue;
-
               var href = link.getAttribute('href') || '';
               if (!href || seen[href]) continue;
               seen[href] = true;
-
               var videoUrl = href.indexOf('http') === 0 ? href : 'https://www.youjizz.com' + href;
               var pic = img.getAttribute('data-original') || img.getAttribute('src') || '';
               if (pic.indexOf('//') === 0) pic = 'https:' + pic;
               if (pic.indexOf('spacer.gif') !== -1) continue;
-
               var previewUrl = (link.getAttribute('data-clip') || '').replace(/&amp;/g, '&');
               if (previewUrl.indexOf('//') === 0) previewUrl = 'https:' + previewUrl;
-
               var titleEl = item.querySelector('.video-title a');
               var durEl = item.querySelector('.time');
               var title = ((titleEl && titleEl.textContent) || img.getAttribute('alt') || 'Видео').trim();
-
               list.push({
                 name: title,
                 picture: pic,
@@ -9050,7 +9405,6 @@
                 bookmark: {}
               });
             }
-
             if (list.length) {
               success({
                 results: Utils.fixList(list),
@@ -9074,12 +9428,10 @@
             error('Потоки YouJizz не найдены');
             return;
           }
-
           function fix(u) {
             u = String(u || '').replace(/&amp;/g, '&');
             return u.indexOf('//') === 0 ? 'https:' + u : u;
           }
-
           var mp4Map = {};
           var hls = '';
           encs.forEach(function (e) {
@@ -9091,11 +9443,9 @@
               mp4Map[String(e.quality).replace(/p$/, '') + 'p'] = fix(e.filename);
             }
           });
-
           var sortedKeys = Object.keys(mp4Map).sort(function (a, b) { return parseInt(b, 10) - parseInt(a, 10); });
           var sortedMp4 = {};
           sortedKeys.forEach(function (k) { sortedMp4[k] = mp4Map[k]; });
-
           var qualityMap = {};
           var mainUrl = '';
           if (preferMp4() && sortedKeys.length) {
@@ -9110,7 +9460,6 @@
             for (var k3 in sortedMp4) qualityMap[k3] = sortedMp4[k3];
             mainUrl = qualityDefault(sortedMp4);
           }
-
           if (mainUrl) success(mainUrl, qualityMap);
           else error('Ссылка на видео YouJizz не найдена');
         }, function () {
@@ -9118,7 +9467,6 @@
         });
       }
     },
-
     vtrahe: {
       name: 'Vtrahe',
       baseUrl: 'https://m.vtrahexxx.net',
@@ -9217,7 +9565,6 @@
           var n = attr('data-n');
           var q = attr('data-q');
           if (!id || !n || !q) { error('Данные плеера Vtrahe не найдены'); return; }
-
           var loc = 'https://v' + n + '.cdnde.com/x' + n + '/';
           var qualityMap = {};
           q.split(',').forEach(function (item) {
@@ -9227,7 +9574,6 @@
             if (prefix === '_2160p') prefix = '_4k';
             qualityMap[a[0]] = loc + 'upload' + a[5] + '/' + id + '/' + id + prefix + '.mp4?time=' + a[4];
           });
-
           var mainUrl = qualityDefault(qualityMap);
           if (mainUrl) success(mainUrl, qualityMap);
           else error('Ссылка на видео Vtrahe не найдена');
@@ -9236,7 +9582,6 @@
         });
       }
     },
-
     lenporno: {
       name: 'Lenporno',
       baseUrl: 'https://my.lenporno.live',
@@ -9341,7 +9686,6 @@
         });
       }
     },
-
     ebasos: {
       name: 'Ebasos',
       baseUrl: 'https://mod.ebasos.org',
@@ -9406,7 +9750,6 @@
         });
       }
     },
-
     xxxperevod: {
       name: 'XXXPerevod',
       baseUrl: 'https://xxxperevod.icu',
@@ -9451,7 +9794,6 @@
         });
       }
     },
-
     xmovies: {
       name: 'XMovies',
       baseUrl: 'https://xmoviesforyou.com',
@@ -9539,7 +9881,6 @@
         });
       }
     },
-
     huyamba: {
       name: 'Huyamba',
       baseUrl: 'https://ru.huyamba.name',
@@ -9625,7 +9966,6 @@
         });
       }
     },
-
     slivach: {
       name: 'Slivach',
       baseUrl: 'https://liza.slivach2.xyz',
@@ -9718,7 +10058,6 @@
         });
       }
     },
-
     sxyprn: {
       name: 'SxyPrn',
       baseUrl: 'https://sxyprn.com',
@@ -9887,7 +10226,6 @@
       }
     }
   };
-
   Object.keys(Sources).forEach(function (key) {
     var src = Sources[key];
     if (!src || typeof src.loadList !== 'function' || src._previewWrapped) return;
@@ -9900,10 +10238,8 @@
       }, error);
     };
   });
-
   var CATS_TTL = 7 * 24 * 3600 * 1000;
   var CATS_BAD = /^(login|signin|signup|register|contact|contacts|dmca|2257|terms|privacy|tags|tag|categories|category|cats|pornstars|pornstar|models|channels|channel|videos|video|search|new|newest|popular|top|best|latest|live|premium|about|help|blog|sitemap|support|faq|upload|community|favorites|history|gay|trans|shemale|hd|vr|photos|gifs|playlists|users|user|members|studios|home|index|cams|games|dating|ru|en|de|fr|es|it|pt|nl|pl|jp)$/i;
-
   var CatsConfig = {
     eporner: { pages: ['https://www.eporner.com/cats/'] },
     xvideos: { pages: ['https://www.xvideos.com/', 'https://www.xvideos.com/tags'] },
@@ -9933,13 +10269,11 @@
       seg: function (s) { return s.replace(/-1\.html$/, ''); }
     }
   };
-
   function catPath(href) {
     if (!href) return '';
     href = String(href).replace(/[#?].*$/, '').replace(/^(https?:)?\/\/[^\/]+/i, '');
     return href.charAt(0) === '/' ? href : '';
   }
-
   function parseCategories(html, src, cfg) {
     var doc = new DOMParser().parseFromString(html, 'text/html');
     var anchors = doc.querySelectorAll('a[href]');
@@ -9949,7 +10283,6 @@
       var i = clean.lastIndexOf('/');
       return { last: clean.slice(i + 1), pre: clean.slice(0, i + 1), trail: /\/$/.test(c.slug) ? '/' : '' };
     });
-
     var items = [];
     for (var i = 0; i < anchors.length; i++) {
       var p = catPath(anchors[i].getAttribute('href'));
@@ -9960,7 +10293,6 @@
       var aPre = segs.slice(0, segs.length - 1).join('/') + '/';
       items.push({ a: anchors[i], last: last, aPre: aPre });
     }
-
     var votes = {};
     items.forEach(function (it) {
       for (var k = 0; k < known.length; k++) {
@@ -9977,7 +10309,6 @@
     var parts = bestKey.split('|');
     var aPre = parts[0], slugPre = parts[1], trail = parts[2];
     if (aPre === '/' && bestN < 3) return [];
-
     var out = [], seen = {};
     items.forEach(function (it) {
       if (it.aPre !== aPre) return;
@@ -10000,14 +10331,12 @@
     });
     return out;
   }
-
   function applyCategories(src, list) {
     var all = (src.categories || []).filter(function (c) { return !c.slug; });
     if (!all.length) all = [{ title: 'Все', slug: '' }];
     list.sort(function (a, b) { return a.title.toLowerCase() < b.title.toLowerCase() ? -1 : (a.title.toLowerCase() > b.title.toLowerCase() ? 1 : 0); });
     src.categories = all.concat(list.slice(0, 300));
   }
-
   function loadCategories(key) {
     var src = Sources[key], cfg = CatsConfig[key];
     if (!src || !cfg || src._catsBusy) return;
@@ -10018,7 +10347,6 @@
       src._catsFromCache = true;
     }
     if (cached && cached.t && Date.now() - cached.t < CATS_TTL && cached.list && cached.list.length) return;
-
     src._catsBusy = true;
     var baseCount = (src.categories || []).length;
     var pages = cfg.pages.slice();
@@ -10038,7 +10366,6 @@
     };
     next();
   }
-
   Object.keys(CatsConfig).forEach(function (key) {
     var src = Sources[key];
     if (!src || typeof src.loadList !== 'function' || src._catsWrapped) return;
@@ -10053,7 +10380,6 @@
       if (c && c.list && c.list.length) { applyCategories(src, c.list.slice()); src._catsFromCache = true; }
     } catch (e) { }
   });
-
   var DefaultSourceIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="3"/><polygon points="10 8.5 16 12 10 15.5 10 8.5" fill="currentColor" stroke="none"/></svg>';
   var SourceIcons = {
     all: '<svg style="width:1.65em;height:1.65em;display:block;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
@@ -10086,18 +10412,14 @@
     rule34video: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="4"/><path d="M7 12h4M9 10v4"/><circle cx="15.5" cy="11" r="1" fill="currentColor"/><circle cx="17.5" cy="13" r="1" fill="currentColor"/></svg>',
     rule34gen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z"/></svg>'
   };
-
   var ICON_TTL = 30 * 24 * 3600 * 1000;
   var iconCache = null;
-
   function iconDomain(src) {
     return src && src.baseUrl ? src.baseUrl.replace(/^https?:\/\//, '').split('/')[0] : '';
   }
-
   function iconUrl(domain) {
     return 'https://www.google.com/s2/favicons?domain=' + encodeURIComponent(domain) + '&sz=64';
   }
-
   function iconStore() {
     if (!iconCache) {
       try { iconCache = Lampa.Storage.get('pisi_icon_cache', {}); } catch (e) { iconCache = {}; }
@@ -10105,12 +10427,10 @@
     }
     return iconCache;
   }
-
   function cachedIcon(domain) {
     var e = iconStore()[domain];
     return e && e.u ? e.u : '';
   }
-
   function warmIcons() {
     var store = iconStore(), now = Date.now(), todo = [], seen = {}, i = 0, dirty = false;
     Object.keys(Sources).forEach(function (k) {
@@ -10122,12 +10442,10 @@
       if (!e || !e.u || now - (e.t || 0) > ICON_TTL) todo.push(d);
     });
     if (!todo.length) return;
-
     function save() {
       dirty = false;
       try { Lampa.Storage.set('pisi_icon_cache', store); } catch (e) { }
     }
-
     function next() {
       if (i >= todo.length) { if (dirty) save(); return; }
       var d = todo[i++], img = new Image(), done = false, t = null;
@@ -10159,7 +10477,6 @@
     }
     next();
   }
-
   function getSourceIcon(key) {
     if (SourceIcons[key] && (key === 'all' || key === 'bookmarks' || key === 'history')) {
       return SourceIcons[key];
@@ -10172,13 +10489,11 @@
     }
     return SourceIcons[key] || DefaultSourceIcon;
   }
-
   function getSourcesConfig() {
     var saved = Lampa.Storage.get('pisi_sources_config', []);
     var allKeys = Object.keys(Sources);
     var config = [];
     var used = {};
-
     if (Array.isArray(saved)) {
       saved.forEach(function (item) {
         if (item && item.key && Sources[item.key] && !used[item.key]) {
@@ -10193,7 +10508,6 @@
         }
       });
     }
-
     allKeys.forEach(function (key, idx) {
       if (!used[key]) {
         used[key] = true;
@@ -10210,22 +10524,16 @@
         if (at >= 0) config.splice(at, 0, item); else config.push(item);
       }
     });
-
     return config;
   }
-
   function saveSourcesConfig(config) {
     Lampa.Storage.set('pisi_sources_config', config);
   }
-
   var DeviceCheck = (function () {
-    // Источники, которые в MSX/браузере не играют (по результатам реальной проверки в MSX)
     var BLOCK = {};
     ('eporner xvideos redtube pornhub youporn xgroovy chaturbate archivebate showcamrips onscreens eporner_gay xxxi porno666 ' +
      'pornone xvideos_gay wowxxx xvideos_trans rusoska trahkino whoreshub vtrahe ebasos xxxperevod xmovies slivach sxyprn')
       .split(' ').forEach(function (k) { BLOCK[k] = 1; });
-
-    // может ли среда выставлять запретные заголовки (Referer/Origin/UA): обычный браузер - нет
     function canSetHeaders() {
       try {
         if (typeof window.AndroidJS !== 'undefined') return true;
@@ -10234,8 +10542,6 @@
       } catch (e) { }
       return false;
     }
-
-    // ограниченная среда: обычный браузер или MSX (страница во фрейме). Нативное ТВ-приложение/Android - полная
     function isLimited() {
       try {
         var m = Lampa.Storage.get('pisi_device', '');
@@ -10253,22 +10559,17 @@
         return !!Lampa.Platform.is('browser') && !canSetHeaders();
       } catch (e) { return false; }
     }
-
     function names(keys) {
       return keys.map(function (k) { return Sources[k] ? Sources[k].name : k; });
     }
-
     function run(manual) {
       var can = !isLimited();
       var cfg = getSourcesConfig(), off = [], on = [], changed = false;
-
       cfg.forEach(function (it) {
         var need = !!BLOCK[it.key];
         var want = it.enabled;
-        // авто-отключённые прошлыми сетевыми проверками считаем устаревшими и возвращаем
         if (!it.enabled && it.auto && (can || it.why !== 'env')) want = true;
         if (!can && need && !it.forced && want) want = false;
-
         if (want !== it.enabled) {
           it.enabled = want;
           if (want) { it.auto = false; it.why = ''; on.push(it.key); }
@@ -10278,22 +10579,17 @@
           it.why = 'env'; changed = true;
         }
       });
-
       if (changed) saveSourcesConfig(cfg);
-
       if (off.length) Lampa.Noty.show('MSX/браузер: отключено: ' + names(off).join(', ') + '. Вернуть: Настройки - Редактировать источники');
       if (on.length) Lampa.Noty.show('Включено обратно: ' + names(on).join(', '));
       if (manual && !off.length && !on.length) {
         Lampa.Noty.show(can ? 'Режим: полный, ограничений нет' : 'Режим: MSX/браузер, нерабочие источники уже отключены');
       }
     }
-
     return { run: run, canSetHeaders: canSetHeaders };
   })();
-
   function ApiDirect() {
     var _this = this;
-
     this.getEnabledSources = function () {
       return getSourcesConfig().filter(function (item) {
         return item.enabled;
@@ -10301,7 +10597,6 @@
         return item.key;
       });
     };
-
     this.menu = function (success) {
       var keys = _this.getEnabledSources();
       var list = keys.map(function (key) {
@@ -10313,7 +10608,6 @@
           template: 'selectbox_icon'
         };
       });
-
       var favs = [{
         title: 'Закладки',
         sourceKey: 'bookmarks',
@@ -10329,21 +10623,17 @@
       }];
       if (Lampa.Storage.get('pisi_favs_first', false) === true) list = favs.concat(list);
       else list = list.concat(favs);
-
       success(list);
     };
-
     this.buildFilterMenu = function (sourceKey, currentParams) {
       var src = Sources[sourceKey];
       if (!src) return [];
       var menu = [];
-
       menu.push({
         title: 'Найти',
         search_on: true,
         sourceKey: sourceKey
       });
-
       if (src.sorts && src.sorts.length) {
         menu.push({
           title: 'Сортировка',
@@ -10363,7 +10653,6 @@
           })
         });
       }
-
       var catTitle = function (catSlug, platSlug) {
         var parts = [];
         (src.categories || []).forEach(function (c) { if (catSlug && c.slug === catSlug) parts.push(c.title); });
@@ -10376,7 +10665,6 @@
         (src.platforms || []).forEach(function (c) { if (platSlug && c.slug === platSlug) parts.push(c.title); });
         return src.name + (parts.length ? ' - ' + parts.join(' + ') : '');
       };
-
       if (src.platforms && src.platforms.length) {
         menu.push({
           title: src.platformsTitle || 'Платформа',
@@ -10396,7 +10684,6 @@
           })
         });
       }
-
       if (src.categories && src.categories.length) {
         menu.push({
           title: 'Категории',
@@ -10416,7 +10703,6 @@
           })
         });
       }
-
       if (src.catGroups && src.catGroups.length) {
         var build = function (list, path) {
           return list.map(function (c) {
@@ -10458,13 +10744,10 @@
           });
         });
       }
-
       return menu;
     };
-
     this.view = function (params, success, error) {
       var key = params.sourceKey || params.url;
-
       if (key === 'bookmarks') {
         var bookmarks = Lampa.Storage.get('pisi_bookmarks_list', []);
         var bmResults = Utils.bookmarksView(bookmarks, params.folder);
@@ -10478,7 +10761,6 @@
         });
         return;
       }
-
       if (key === 'history') {
         var history = Lampa.Storage.get('pisi_history_list', []);
         Utils.fixCards(history);
@@ -10489,20 +10771,29 @@
         });
         return;
       }
-
+      if (params.pisi_rel) {
+        var rel = params.pisi_rel, pg = params.page || 1, PR = window.PisiRelated;
+        PR.fetchText = fetchText;
+        var done = function (list) {
+          if (!list.length) { error(pg > 1 ? undefined : 'Ничего не найдено'); return; }
+          Utils.fixCards(list);
+          success({ results: Utils.fixList(list), collection: true, total_pages: rel.mode === 'performer' ? pg + 1 : 1 });
+        };
+        if (rel.mode === 'related') PR.related(rel.src, rel.url, done, error);
+        else PR.performerVideos(rel.src, rel.uri, pg, rel.url, done, error);
+        return;
+      }
       var src = Sources[key];
       if (!src) {
         error();
         return;
       }
-
       src.loadList(params, function (json) {
         Utils.fixCards(json.results);
         try { json.menu = _this.buildFilterMenu(key, params); } catch (e) { json.menu = [];  }
         success(json);
       }, error);
     };
-
     this.getVideoUrl = function (element, success, error) {
       var src = Sources[element.source];
       if (src && src.getVideoUrl) {
@@ -10511,7 +10802,6 @@
         error('Парсер не найден');
       }
     };
-
     this.bookmark = function (element, add, call) {
       var bookmarks = Lampa.Storage.get('pisi_bookmarks_list', []);
       if (add) {
@@ -10530,7 +10820,6 @@
       Lampa.Storage.set('pisi_bookmarks_list', bookmarks);
       if (call) call(true);
     };
-
     this.history = function (element, call) {
       var history = Lampa.Storage.get('pisi_history_list', []);
       history = history.filter(function (h) {
@@ -10539,14 +10828,12 @@
       Lampa.Storage.set('pisi_history_list', history);
       if (call) call(true);
     };
-
     this.playlist = function (searchQuery, oncomplite, error) {
       var keys = _this.getEnabledSources();
       if (!keys.length) {
         error('Нет включенных источников');
         return;
       }
-
       var status = new Lampa.Status(keys.length);
       status.onComplite = function (data) {
         var items = [];
@@ -10558,7 +10845,6 @@
         if (items.length) oncomplite(items);
         else error();
       };
-
       keys.forEach(function (key) {
         var src = Sources[key];
         src.loadList({
@@ -10583,31 +10869,24 @@
         });
       });
     };
-
     this.main = function (params, oncomplite, error) {
       this.playlist('', oncomplite, error);
     };
-
     this.search = function (params, oncomplite, error) {
       this.playlist(params.query, oncomplite, error);
     };
-
     this.clear = function () {
       network.clear();
     };
   }
-
   var Api = new ApiDirect();
-
   function Sisi(object) {
     var comp = new Lampa.InteractionMain(object);
-
     comp.create = function () {
       this.activity.loader(true);
       Api.main(object, this.build.bind(this), this.empty.bind(this));
       return this.render();
     };
-
     comp.empty = function (er) {
       var _this = this;
       var empty = new Lampa.Empty({
@@ -10622,7 +10901,6 @@
       this.activity.loader(false);
       this.activity.toggle();
     };
-
     comp.onMore = function (data) {
       Lampa.Activity.push({
         url: data.url,
@@ -10632,21 +10910,17 @@
         page: 2
       });
     };
-
     comp.onAppend = function (line) {
       line.onAppend = function (card) {
         attachImageRetry(card, card.data);
         Utils.bindPreview(card, card.data);
       };
     };
-
     return comp;
   }
-
   function View(object) {
     var comp = new Lampa.InteractionCategory(object);
     var menuItems;
-
     comp.create = function () {
       var _this = this;
       this.activity.loader(true);
@@ -10655,14 +10929,12 @@
         _this.build(data);
         comp.render().find('.category-full').addClass('mapping--grid cols--3');
         Utils.applyGrid(comp.render().find('.category-full'));
-
         if (object.sourceKey === 'bookmarks') {
           if (data.pisi_empty) Lampa.Noty.show('Удерживайте ОК на видео для добавления в закладки или в папку.', { time: 8000 });
           else if (data.pisi_folder_view && !data.results.length) Lampa.Noty.show('Папка пуста. Удерживайте ОК на видео в закладках и отметьте эту папку.', { time: 8000 });
         }
       }, this.empty.bind(this));
     };
-
     comp.empty = function (er) {
       var _this = this;
       try { menuItems = Api.buildFilterMenu(object.sourceKey || object.url, object); } catch (e) { menuItems = []; }
@@ -10691,11 +10963,9 @@
       this.activity.loader(false);
       this.activity.toggle();
     };
-
     comp.nextPageReuest = function (obj, resolve, reject) {
       Api.view(obj, resolve.bind(this), reject.bind(this));
     };
-
     comp.cardRender = function (obj, element, card) {
       if (element && (element.pisi_folder || element.pisi_folder_new)) {
         if (String(element.picture || '').indexOf('data:') !== 0) attachImageRetry(card, element);
@@ -10708,7 +10978,6 @@
       card.onMenu = function (target, card_data) {
         return Utils.menu(target, card_data, object.sourceKey === 'bookmarks' ? Utils.refreshBookmarks : null);
       };
-
       card.onEnter = function () {
         Utils.hidePreview();
         if (element && element.pisi_model) {
@@ -10731,20 +11000,16 @@
         }
         Utils.play(element);
       };
-
       Utils.bindPreview(card, element);
     };
-
     comp.filter = function () {
       if (!menuItems || !menuItems.length) return;
-
       var items = menuItems.filter(function (m) {
         return !m.search_on;
       });
       var searchItem = menuItems.filter(function (m) {
         return m.search_on;
       })[0];
-
       if (searchItem) {
         Lampa.Arrays.insert(items, 0, {
           title: 'Найти',
@@ -10758,7 +11023,6 @@
             }, function (value) {
               $('body').removeClass('ambience--enable');
               Lampa.Controller.toggle('content');
-
               if (value) {
                 Lampa.Storage.set('pisi_last_search', value);
                 Lampa.Activity.push({
@@ -10775,7 +11039,6 @@
           }
         });
       }
-
       Lampa.Select.show({
         title: 'Фильтр',
         items: items,
@@ -10816,11 +11079,9 @@
         }
       });
     };
-
     comp.onRight = comp.filter.bind(comp);
     return comp;
   }
-
   var Search = {
     title: 'Клубничка 18+',
     search: function (params, oncomplite) {
@@ -10870,23 +11131,41 @@
       setTimeout(setMenu, 0);
     }
   };
-
   function buildSearchMenuItems(card_data, after) {
-    var items = [
-      { title: 'Клубничка 18+', separator: true },
-      {
-        title: 'Закладки',
-        checkbox: true,
-        checked: isBookmarked(card_data),
-        onCheck: function () {
-          var was = isBookmarked(card_data);
-          Api.bookmark(card_data, !was, function () {
-            Lampa.Noty.show(was ? 'Удалено из закладок' : 'Добавлено в закладки');
+    var relBack = currentController();
+    ensureMenuStyle();
+    var cachedPerf = perfCache[card_data && card_data.video] || null;
+    var loader = {
+      title: 'Показать актрис этого видео…',
+      onSelect: function () {
+        loadPerformers(card_data, function (list) {
+          if (!list.length) {
+            Lampa.Noty.show('В видео актрисы не указаны');
+            Lampa.Controller.toggle(relBack);
+            return;
+          }
+          Lampa.Select.show({
+            title: 'Актрисы / актёры в видео',
+            items: list.map(function (pf) { return { title: pf.name, pf: pf }; }),
+            onSelect: function (m) { Lampa.Controller.toggle(relBack); openPerformer(card_data, m.pf); },
+            onBack: function () { Lampa.Controller.toggle(relBack); }
           });
-        }
+        });
       }
-    ];
-    items.push({ title: 'Папки', separator: true });
+    };
+    var items = relatedMenuBlocks(card_data, cachedPerf, loader);
+    items.push({ title: 'Закладки и папки', separator: true });
+    items.push({
+      title: 'Закладки',
+      checkbox: true,
+      checked: isBookmarked(card_data),
+      onCheck: function () {
+        var was = isBookmarked(card_data);
+        Api.bookmark(card_data, !was, function () {
+          Lampa.Noty.show(was ? 'Удалено из закладок' : 'Добавлено в закладки');
+        });
+      }
+    });
     folderCheckItems(card_data, null).forEach(function (it) { items.push(it); });
     var searchBack = currentController();
     items.push({
@@ -10913,7 +11192,6 @@
     }
     return items;
   }
-
   function decorateSearchItems(groups) {
     (groups || []).forEach(function (group) {
       (group && group.results || []).forEach(function (el) {
@@ -10929,7 +11207,6 @@
       });
     });
   }
-
   function searchMenu(target, card_data) {
     if (!card_data) return;
     var controller = Lampa.Controller.enabled().name;
@@ -10940,14 +11217,11 @@
       onBack: back
     });
   }
-
   function startPlugin() {
     window['plugin_pisi_' + Defined.use_api + '_ready'] = true;
-
     Lampa.Component.add('pisi_' + Defined.use_api, Sisi);
     Lampa.Component.add('pisi_view_' + Defined.use_api, View);
     Lampa.Search.addSource(Search);
-
     function addFilter() {
       var activi;
       var timer;
@@ -10961,16 +11235,13 @@
         '<circle cx="23.5" cy="26.5" r="3.5" fill="currentColor"></circle>' +
         '<circle cx="21.5" cy="9.5" r="3.5" fill="currentColor"></circle>' +
         '</svg></div>');
-
       button.hide().on('hover:enter', function () {
         if (activi) {
           if (Lampa.Manifest.app_digital >= 300) activi.activity.component.filter();
           else activi.activity.component().filter();
         }
       });
-
       $('.head .open--search').after(button);
-
       Lampa.Listener.follow('activity', function (e) {
         if (e.type === 'start') activi = e.object;
         clearTimeout(timer);
@@ -10980,26 +11251,21 @@
             activi = false;
           }
         }, 1000);
-
         if (e.type === 'start' && e.component === 'pisi_view_' + Defined.use_api) {
           button.show();
           activi = e.object;
         }
       });
     }
-
     function addSettings() {
       if (window.pisi_add_param_ready) return;
       window.pisi_add_param_ready = true;
-
       var iconSvg = PLUGIN_ICON;
-
       Lampa.SettingsApi.addComponent({
         component: 'pisi',
         name: Lampa.Lang.translate('pisi_name'),
         icon: iconSvg
       });
-
       Lampa.SettingsApi.addParam({
         component: 'pisi',
         param: {
@@ -11012,7 +11278,6 @@
           description: 'Показывать видео-превью при наведении на карточку'
         }
       });
-
       Lampa.SettingsApi.addParam({
         component: 'pisi',
         param: {
@@ -11033,7 +11298,6 @@
           description: 'Размер карточек в списках: ширина экрана делится поровну, без промежутков'
         }
       });
-
       Lampa.SettingsApi.addParam({
         component: 'pisi',
         param: {
@@ -11046,7 +11310,6 @@
           description: 'Вкл: «Закладки» и «История» стоят в списке источников первыми. Выкл: в конце. Применяется при следующем открытии списка'
         }
       });
-
       Lampa.SettingsApi.addParam({
         component: 'pisi',
         param: {
@@ -11064,7 +11327,6 @@
           description: 'Закладки вне ваших папок раскладываются по авто-папкам. Папка «Все закладки» показывает всё'
         }
       });
-
       Lampa.SettingsApi.addParam({
         component: 'pisi',
         param: {
@@ -11077,7 +11339,6 @@
           description: 'Сохранять историю просмотров локально'
         }
       });
-
       function ensureEditorStyles() {
         if (typeof document === 'undefined' || !document.head || document.getElementById('pisi-editor-style')) return;
         var st = document.createElement('style');
@@ -11098,24 +11359,19 @@
           '.pisi-edit-btn.active .pisi-edit-box svg { display: block; }';
         document.head.appendChild(st);
       }
-
       function openSourcesEditor() {
         ensureEditorStyles();
         var config = getSourcesConfig();
         var list = $('<div class="pisi-edit-list"></div>');
-
         var arrowUpSvg = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"></polyline></svg>';
         var arrowDownSvg = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>';
         var checkSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>';
-
         function renderRows(focusKey, focusRole) {
           list.empty();
           var focusTarget = null;
-
           config.forEach(function (item, index) {
             var src = Sources[item.key];
             if (!src) return;
-
             var row = $('<div class="pisi-edit-row' + (item.enabled ? '' : ' is-disabled') + '"></div>');
             var ico = $('<div class="pisi-edit-ico">' + getSourceIcon(item.key) + '</div>');
             var autoNote = function () { return item.auto ? ' - ' + (item.why === 'env' ? 'в MSX/браузере не играет' : item.why === 'cdn' ? 'видео не воспроизводится' : 'не отвечает') : ''; };
@@ -11124,7 +11380,6 @@
             var upBtn = $('<div class="pisi-edit-btn selector">' + arrowUpSvg + '</div>');
             var downBtn = $('<div class="pisi-edit-btn selector">' + arrowDownSvg + '</div>');
             var checkBtn = $('<div class="pisi-edit-btn selector' + (item.enabled ? ' active' : '') + '"><div class="pisi-edit-box">' + checkSvg + '</div></div>');
-
             upBtn.on('hover:enter', function () {
               if (index > 0) {
                 var tmp = config[index - 1];
@@ -11134,7 +11389,6 @@
                 renderRows(item.key, 'up');
               }
             });
-
             downBtn.on('hover:enter', function () {
               if (index < config.length - 1) {
                 var tmp = config[index + 1];
@@ -11144,7 +11398,6 @@
                 renderRows(item.key, 'down');
               }
             });
-
             checkBtn.on('hover:enter', function () {
               item.enabled = !item.enabled;
               if (item.enabled) {
@@ -11161,16 +11414,13 @@
               checkBtn.toggleClass('active', item.enabled);
               row.toggleClass('is-disabled', !item.enabled);
             });
-
             if (focusKey === item.key) {
               focusTarget = focusRole === 'up' ? upBtn : (focusRole === 'down' ? downBtn : checkBtn);
             }
-
             actions.append(upBtn).append(downBtn).append(checkBtn);
             row.append(ico).append(title).append(actions);
             list.append(row);
           });
-
           if (Lampa.Controller && Lampa.Controller.collectionSet) {
             Lampa.Controller.collectionSet(list);
             if (focusTarget && Lampa.Controller.collectionFocus) {
@@ -11178,9 +11428,7 @@
             }
           }
         }
-
         renderRows();
-
         Lampa.Modal.open({
           title: 'Редактировать',
           html: list,
@@ -11191,7 +11439,6 @@
           }
         });
       }
-
       Lampa.SettingsApi.addParam({
         component: 'pisi',
         param: {
@@ -11206,9 +11453,7 @@
           openSourcesEditor();
         }
       });
-
       var parentalItemEl = null;
-
       function setParamValue(el, text) {
         if (!el) return;
         var valEl = el.find('.settings-param__value');
@@ -11218,12 +11463,10 @@
         }
         valEl.text(text);
       }
-
       function updateParentalLabel() {
         var enabled = Lampa.Storage.get('pisi_parental_enabled', false) === true;
         setParamValue(parentalItemEl, enabled ? 'Да' : 'Нет');
       }
-
       Lampa.SettingsApi.addParam({
         component: 'pisi',
         param: {
@@ -11248,7 +11491,6 @@
             Lampa.Noty.show('Родительский контроль включён');
             return;
           }
-
           $('body').addClass('ambience--enable');
           Lampa.Input.edit({
             title: 'Введите пароль для отключения',
@@ -11268,7 +11510,6 @@
           });
         }
       });
-
       Lampa.SettingsApi.addParam({
         component: 'pisi',
         param: {
@@ -11299,7 +11540,6 @@
               }
             });
           };
-
           if (Lampa.Storage.get('pisi_parental_enabled', false) === true) {
             $('body').addClass('ambience--enable');
             Lampa.Input.edit({
@@ -11323,7 +11563,6 @@
           }
         }
       });
-
       Lampa.SettingsApi.addParam({
         component: 'pisi',
         param: {
@@ -11336,16 +11575,13 @@
           description: 'MP4 играет во встроенном плеере без CORS. HLS остаётся в списке качеств'
         }
       });
-
     }
-
     function add() {
       var button = $('<li class="menu__item selector" data-action="pisi">' +
         '<div class="menu__ico">' +
         PLUGIN_ICON + '</div>' +
         '<div class="menu__text">' + Lampa.Lang.translate('pisi_name') + '</div>' +
         '</li>');
-
       function checkSisiParental(onSuccess) {
         if (Lampa.Storage.get('pisi_parental_enabled', false) !== true || parentalUnlocked) {
           onSuccess();
@@ -11370,7 +11606,6 @@
           }
         });
       }
-
       button.on('hover:enter', function () {
         if (!Lampa.ParentalControl) {
           Lampa.ParentalControl = {
@@ -11379,7 +11614,6 @@
             }
           };
         }
-
         Lampa.ParentalControl.query(function () {
           checkSisiParental(function () {
             Api.menu(function (data) {
@@ -11388,7 +11622,6 @@
                 icon: getSourceIcon('all'),
                 template: 'selectbox_icon'
               }].concat(data);
-
               var hasIconTpl = true;
               try {
                 var tpls = Lampa.Template && Lampa.Template.all ? Lampa.Template.all() : null;
@@ -11441,10 +11674,8 @@
           });
         }, function () { });
       });
-
       $('.menu .menu__list').eq(0).append(button);
     }
-
     function init() {
       add();
       addFilter();
@@ -11457,7 +11688,6 @@
         });
       } catch (e) { }
     }
-
     if (window.appready) init();
     else {
       Lampa.Listener.follow('app', function (e) {
@@ -11465,7 +11695,6 @@
       });
     }
   }
-
   if (!window['plugin_pisi_' + Defined.use_api + '_ready']) {
     startPlugin();
   }
