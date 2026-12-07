@@ -17,12 +17,15 @@
   if (window.cvh_plugin) return;
   window.cvh_plugin = true;
 
-  var VERSION = '1.4.1';
+  var VERSION = '1.4.2';
   var API_DEFAULT = 'https://plapi.cdnvideohub.com/api/v1/player/sv';
   var CFG = {
     pub: '747',
     aggr: 'kp,imdb,tmdb,mali',
-    referer: 'https://animego.org/'
+    referer: 'https://animego.org/',
+    // Прокси для браузера (там Referer/Origin из JS не подделать). Формат: https://host/?url=<encoded>
+    // Пусто = без прокси. Прокси должен слать Referer/Origin animego.org и отдавать CORS-заголовки.
+    proxy: 'https://cvh.lampasochka.workers.dev/'
   };
   function api() { return API_DEFAULT; }
   var LAST = '';
@@ -125,13 +128,29 @@
       var j = parse(t);
       if (j) ok(j); else fail();
     }
-    net['native'](full, good, function (e1) {
-      net.silent(full, good, function (e2) {
-        var st = (e2 && e2.status) || (e1 && e1.status) || 0;
-        LAST = 'ERR ' + st + ' ' + url;
-        fail();
+    function direct() {
+      net['native'](full, good, function (e1) {
+        net.silent(full, good, function (e2) {
+          var st = (e2 && e2.status) || (e1 && e1.status) || 0;
+          if (CFG.proxy && !tried_proxy) return viaProxy(st);
+          LAST = 'ERR ' + st + ' ' + url;
+          fail();
+        }, false, opt);
       }, false, opt);
-    }, false, opt);
+    }
+    var tried_proxy = false;
+    function viaProxy(prev) {
+      tried_proxy = true;
+      var purl = CFG.proxy + (CFG.proxy.indexOf('?') >= 0 ? '&' : '?') + 'url=' + encodeURIComponent(full);
+      net.silent(purl, good, function (e3) {
+        LAST = 'ERR ' + ((e3 && e3.status) || prev || 0) + ' (proxy) ' + url;
+        fail();
+      }, false, { dataType: 'text', timeout: 15000 });
+    }
+    var isBrowser = false;
+    try { isBrowser = !!(Lampa.Platform && Lampa.Platform.is('browser')); } catch (e) {}
+    // в браузере заголовки Referer/Origin не подделать — сразу идём через прокси
+    if (CFG.proxy && isBrowser) viaProxy(0); else direct();
   }
 
   function extractItems(json) {
