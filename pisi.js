@@ -3064,13 +3064,78 @@
     try { s = decodeURIComponent(pct); } catch (x) { s = ''; for (p = 0; p < bytes.length; p++) s += String.fromCharCode(bytes[p]); }
     return /^[\x20-\x7E]+$/.test(s) ? s : null;
   }
+  // ---- xHamster: новая обфускация URL (base64url по таблице + seed в хвосте + 1 из 6 PRNG + контрольный байт)
+  var XH_KEY = { key: 1237489019, table: 'mK5kEwoGMevnTQcqLdYz-jt394J6xy_10hSIPAROBW8lCUrZiHVDp2gNufsbX7aF', order: [4, 5, 1, 0, 2, 3] };
+  var xhImul = Math.imul || function (x, y) { var lo = x & 65535, ly = y & 65535, r = ((x >>> 16 & 65535) * ly + lo * (y >>> 16 & 65535) & 65535) << 16; return lo * ly + r | 0; };
+  function xhRotl(e, t) { var s = 31 & t; return ((e << s) | (e >>> (32 - s))) >>> 0; }
+  function xhStep(a, t) {
+    var e, s, r;
+    switch (a) {
+      case 0:
+        e = (t + 0x8164d35d) >>> 0;
+        s = xhImul(e ^ (e >>> 15), 0x37c82373);
+        r = xhImul(s ^ (s >>> 13), 0xa4955d1);
+        return [e, (r ^ (r >>> 16)) & 255];
+      case 1:
+        e = (xhImul(t, 0xc2569a5d) + 0x299b133) >>> 0;
+        return [e, ((e ^ (e >>> 17)) >>> ((e >>> 28) + 8)) & 255];
+      case 2:
+        e = (t + 0x697d0bb7) >>> 0;
+        s = e ^ (e << 7);
+        return [e, (xhImul(s ^ (s >>> 11), 0xfb43a483) >>> 19) & 255];
+      case 3:
+        e = (t + 0xe5939839) >>> 0;
+        s = ((xhRotl(e, 11) ^ e) + 0x2965c351) >>> 0;
+        return [e, (xhImul(s ^ (s >>> 12), 0x228ce65) >>> 21) & 255];
+      case 4:
+        e = (xhImul(t, 0xaadad1e9) + 0xec5e86a1) >>> 0;
+        return [e, 255 & xhRotl((e ^ (e >>> 13)) >>> 0, 32 - (e >>> 27))];
+      default:
+        e = (t + 0xa645b893) >>> 0;
+        s = xhImul(e, 0x6a077c9d);
+        r = xhImul(s ^ (s >>> 16), 0xd6ea4269);
+        return [e, (((r ^ (r >>> 12)) + (e >>> 7)) >>> 0 >>> 8) & 255];
+    }
+  }
+  function xhDecodeNew(str, k) {
+    k = k || XH_KEY;
+    if (typeof str !== 'string' || !str.length || str.length % 4 === 1) return null;
+    var r = [], i, j, g, l, c;
+    for (i = 0; i < str.length; i += 4) {
+      g = str.slice(i, i + 4); l = 0;
+      for (j = 0; j < 4; j++) {
+        c = j < g.length ? k.table.indexOf(g.charAt(j)) : 0;
+        if (c < 0) return null;
+        l = (l << 6) | c;
+      }
+      for (j = 0; j < g.length - 1; j++) r.push((l >>> (16 - 8 * j)) & 255);
+    }
+    if (r.length <= 5) return null;
+    var n = r.length - 4;
+    var o = ((r[n] | (r[n + 1] << 8) | (r[n + 2] << 16) | (r[n + 3] << 24)) ^ k.key) >>> 0;
+    var algo = k.order[(xhImul(o, 0xe8980ba3) >>> 16) % 6];
+    var h = (o + k.key) >>> 0, a = [], st;
+    for (i = 0; i < n; i++) { st = xhStep(algo, h); h = st[0]; a.push(r[i] ^ st[1]); }
+    var d = a.slice(0, -1), sum = k.key;
+    for (i = 0; i < d.length; i++) {
+      if (d[i] < 32 || d[i] > 126) return null;
+      sum = xhImul(sum ^ d[i], 0x7b18fb91);
+    }
+    if ((sum >>> 24) !== a[a.length - 1]) return null;
+    var out = '';
+    for (i = 0; i < d.length; i++) out += String.fromCharCode(d[i]);
+    return out;
+  }
   function xhDecodeUrl(v) {
     if (typeof v !== 'string' || !v) return v;
-    var d = xhDecodeHex(v);
+    if (/^(?:https?:)?\/\//i.test(v)) return v;
+    var d = xhDecodeNew(v);
+    if (d === null) d = xhDecodeHex(v);
     return d !== null ? d : v;
   }
   function xhApplyHost(url, mapped) {
-    if (!url || !mapped) return url;
+    if (!url) return url;
+    if (!mapped) return url.replace(/^(https?:\/\/|\/\/)(video-[a-z0-9]+)-h(\.)/, '$1$2$3');
     return url.replace(/^(https?:\/\/|\/\/)([^.\/]+)(\.)/, function (m, a, b, c) { return a + mapped + c; });
   }
   function xhGet(url, opt, ok, fail) {
@@ -3863,17 +3928,31 @@
             error('Не удалось разобрать страницу видео');
             return;
           }
-          var xs = data && (data.xplayerSettings || data.xplayerSettings2);
-          if (!xs || !xs.sources) {
+          var xs = null, xc = data ? [data.xplayerSettings2, data.xplayerSettings] : [];
+          for (var xi = 0; xi < xc.length; xi++) { if (xc[xi] && xc[xi].sources) { xs = xc[xi]; break; } }
+          if (!xs) {
             error('Источники видео не найдены');
             return;
           }
-          var src = xs.sources, hm = data.hostMap || {};
-          var qualityMap = {}, master = '';
+          var src = xs.sources, hm = {};
+          var hmSrc = data.hostMap;
+          if (hmSrc && typeof hmSrc === 'object') { for (var hk in hmSrc) hm[hk] = hmSrc[hk]; }
+          if (typeof data.xplayerRev === 'string') {
+            try {
+              var rv = xhDecodeNew(data.xplayerRev), rj = rv ? JSON.parse(rv) : null;
+              if (rj && typeof rj === 'object') { for (var rk in rj) { if (typeof rj[rk] === 'string') hm[rk] = rj[rk]; } }
+            } catch (e) { }
+          }
+          var qualityMap = {}, master = '', undecoded = 0;
+          var av1ok = true;
+          try {
+            if (window.MediaSource && MediaSource.isTypeSupported) av1ok = !!MediaSource.isTypeSupported('video/mp4; codecs="av01.0.05M.08"');
+          } catch (e) { }
           var fix = function (raw, key) {
             var u = xhDecodeUrl(raw);
-            if (typeof u === 'string' && /^[0-9a-fA-F]{12,}$/.test(u)) { return ''; }
+            if (typeof u !== 'string' || !/^(?:https?:)?\/\//i.test(u)) { undecoded++; return ''; }
             u = xhApplyHost(u, hm[key]);
+            if (u.indexOf('//') === 0) u = 'https:' + u;
             return u || '';
           };
           try {
@@ -3882,7 +3961,7 @@
                 if (!src.hls[codec] || !src.hls[codec].url) return;
                 var u = fix(src.hls[codec].url, 'hls.' + codec);
                 if (u && codec === 'h264') master = u;
-                if (u && !master && codec === 'av1') master = u;
+                if (u && !master && codec === 'av1' && av1ok) master = u;
               });
             }
             var std = (src.standard && src.standard.h264) || [];
@@ -3899,7 +3978,7 @@
           if (master) ordered['Авто'] = master;
           var main = master || qualityDefault(qualityMap);
           if (!main) {
-            error('Ссылка на видео не найдена');
+            error(undecoded ? 'xHamster: не удалось расшифровать ссылки (сайт сменил шифрование)' : 'Ссылка на видео не найдена');
             return;
           }
           var pick = qualityDefault(qualityMap) || main;
