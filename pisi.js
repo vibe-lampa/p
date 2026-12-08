@@ -8340,6 +8340,475 @@
         }
       }
     },
+    beeg: {
+      name: 'Beeg',
+      baseUrl: 'https://beeg.com',
+      categories: [{ title: 'Все', slug: '' }],
+      catGroups: [
+        { title: 'Категории', items: [
+          { title: 'Anal', slug: 'anal' },
+          { title: 'Japanese', slug: 'japanese' },
+          { title: 'Big Tits', slug: 'bigtits' },
+          { title: 'Teen Girl', slug: 'teengirl' },
+          { title: 'AI-Generated', slug: 'aigenerated' },
+          { title: 'Big Ass', slug: 'bigass' },
+          { title: 'Creampie', slug: 'creampie' },
+          { title: 'Mom', slug: 'mom' },
+          { title: 'POV', slug: 'pov' },
+          { title: 'Lesbian', slug: 'lesbian' },
+          { title: 'Russian', slug: 'russian' },
+          { title: 'Squirting', slug: 'squirting' },
+          { title: 'MILF', slug: 'milf' },
+          { title: 'Blowjob', slug: 'blowjob' },
+          { title: '18 Year Old', slug: '18yearold' },
+          { title: 'Hardcore', slug: 'hardcore' },
+          { title: 'Longer Full', slug: 'longerfull' },
+          { title: 'Sister', slug: 'sister' },
+          { title: 'Compilation', slug: 'compilation' },
+          { title: 'Petite', slug: 'petite' },
+          { title: 'Full', slug: 'full' },
+          { title: 'Latina', slug: 'latina' },
+          { title: 'Asian Girl', slug: 'asiangirl' },
+          { title: 'Mom-Son', slug: 'momson' },
+          { title: 'Deepthroat', slug: 'deepthroat' },
+          { title: 'Sleeping', slug: 'sleeping' },
+          { title: 'FFM', slug: 'ffm' },
+          { title: 'Family', slug: 'family' },
+          { title: 'Blonde', slug: 'blonde' },
+          { title: 'Cumshot', slug: 'cumshot' },
+          { title: 'Gangbang', slug: 'gangbang' },
+          { title: '3some', slug: '3some' },
+          { title: 'Black Girl', slug: 'blackgirl' },
+          { title: 'Stockings', slug: 'stockings' },
+          { title: 'Masturbation', slug: 'masturbation' },
+          { title: 'Cosplay', slug: 'cosplay' },
+          { title: 'Rough', slug: 'rough' },
+          { title: 'Teen Sex', slug: 'teensex' },
+          { title: 'Cuckold', slug: 'cuckold' },
+          { title: '1080p', slug: '1080p' },
+          { title: 'Transsexual', slug: 'transsexual' },
+          { title: 'Natural Tits', slug: 'naturaltits' },
+          { title: 'Amateur Girl', slug: 'amateurgirl' },
+          { title: 'Redhead', slug: 'redhead' },
+          { title: 'Big Cock', slug: 'bigcock' },
+          { title: 'Female Orgasm', slug: 'femaleorgasm' },
+          { title: 'Indian', slug: 'indian' },
+          { title: 'Solo', slug: 'solo' },
+          { title: 'BBC', slug: 'bbc' },
+          { title: 'Babe', slug: 'babe' },
+          { title: 'Lingerie', slug: 'lingerie' },
+          { title: 'Pussy Licking', slug: 'pussylicking' },
+          { title: 'Cheating', slug: 'cheating' },
+          { title: 'Cum In Mouth', slug: 'cuminmouth' },
+          { title: 'Feet', slug: 'feet' },
+          { title: 'DP', slug: 'dp' },
+          { title: 'Public', slug: 'public' },
+          { title: 'Chinese', slug: 'chinese' },
+          { title: 'White Girl', slug: 'whitegirl' },
+          { title: 'Best Body', slug: 'bestbody' },
+          { title: 'Cowgirl', slug: 'cowgirl' },
+          { title: 'Homemade', slug: 'homemade' },
+          { title: 'JOI', slug: 'joi' },
+          { title: 'BDSM', slug: 'bdsm' },
+          { title: 'Skinny', slug: 'skinny' },
+          { title: 'Brunette', slug: 'brunette' },
+          { title: 'Taboo', slug: 'taboo' },
+          { title: 'Doggy', slug: 'doggy' },
+          { title: 'Massage', slug: 'massage' },
+          { title: 'Gay', slug: 'gay' },
+          { title: 'Footjob', slug: 'footjob' },
+          { title: 'Interracial', slug: 'interracial' },
+          { title: 'Trans Girl', slug: 'transgirl' },
+          { title: 'Orgy', slug: 'orgy' },
+          { title: 'Small Tits', slug: 'smalltits' },
+          { title: 'Horizontal Media', slug: 'horizontalmedia' },
+          { title: 'PAWG', slug: 'pawg' },
+          { title: '4K', slug: '4k' },
+          { title: 'Mature Woman', slug: 'maturewoman' },
+          { title: 'Filipina', slug: 'filipina' },
+          { title: 'Facial', slug: 'facial' },
+          { title: 'Pantyhose', slug: 'pantyhose' },
+          { title: 'BBW', slug: 'bbw' },
+          { title: 'MMF', slug: 'mmf' },
+          { title: 'Reverse Cowgirl', slug: 'reversecowgirl' },
+          { title: 'Heels', slug: 'heels' },
+          { title: 'Brazilian', slug: 'brazilian' },
+          { title: 'Asian', slug: 'asian' },
+          { title: 'Over 20 Min', slug: 'over20min' },
+          { title: 'Classic', slug: 'classic' },
+          { title: 'Old-Young', slug: 'oldyoung' },
+          { title: 'Sister-Brother', slug: 'sisterbrother' },
+          { title: 'Face Fuck', slug: 'facefuck' },
+          { title: 'Missionary', slug: 'missionary' },
+          { title: '4-20 Min', slug: '4to20min' },
+          { title: 'Pro Performer', slug: 'properformer' }
+        ] },
+        { title: 'Модели', items: [
+          { title: 'Comatozze', slug: 'comatozze' },
+          { title: 'Sweetie Fox', slug: 'sweetiefox' },
+          { title: 'Diana Rider', slug: 'dianarider' },
+          { title: 'Candy Love', slug: 'candylove' },
+          { title: 'Eva Elfie', slug: 'evaelfie' },
+          { title: 'Julie Jess', slug: 'juliejess' },
+          { title: 'Anastangel', slug: 'anastangel' },
+          { title: 'Anny Walker', slug: 'annywalker' },
+          { title: 'Lana Rhoades', slug: 'lanarhoades' },
+          { title: 'Ruth Lee', slug: 'ruthlee' },
+          { title: 'Shinaryen', slug: 'shinaryen' },
+          { title: 'Jenny Kitty', slug: 'jennykitty' },
+          { title: 'Fantasy Babe', slug: 'fantasybabe' },
+          { title: 'Miu', slug: 'miu' },
+          { title: 'Syndicete', slug: 'syndicete' },
+          { title: 'Angel X', slug: 'angelx' },
+          { title: 'Emilia Bunny', slug: 'emiliabunny' },
+          { title: 'Gattouz0', slug: 'gattouz0' },
+          { title: '404HotFound', slug: '404hotfound' },
+          { title: 'Hotties Two', slug: 'hottiestwo' },
+          { title: 'PinkLoving', slug: 'pinkloving' },
+          { title: 'Sybil', slug: 'sybil' },
+          { title: 'Abella Danger', slug: 'abelladanger' },
+          { title: 'Riley Reid', slug: 'rileyreid' },
+          { title: 'Martin & Paola', slug: 'martinpaola' },
+          { title: 'Lil Karina', slug: 'lilkarina' },
+          { title: 'Reislin', slug: 'reislin' },
+          { title: 'Emily Willis', slug: 'emilywillis' },
+          { title: 'Allinika', slug: 'allinika' },
+          { title: 'Angela White', slug: 'angelawhite' },
+          { title: 'Lina Migurtt', slug: 'linamigurtt' },
+          { title: 'Bonnie Blaze', slug: 'bonnieblaze' },
+          { title: 'Lexi Lore', slug: 'lexilore' },
+          { title: 'Cory Chase', slug: 'corychase' },
+          { title: 'Kera Bear', slug: 'kerabear' },
+          { title: 'Elsa Jean', slug: 'elsajean' },
+          { title: 'Mia Malkova', slug: 'miamalkova' },
+          { title: 'Yummy Mira', slug: 'yummymira' },
+          { title: 'Lena Paul', slug: 'lenapaul' },
+          { title: 'Kate Kuray', slug: 'katekuray' },
+          { title: 'Dick For Lily', slug: 'dickforlily' },
+          { title: 'Blake Blossom', slug: 'blakeblossom' },
+          { title: 'Gabbie Carter', slug: 'gabbiecarter' },
+          { title: 'Leah Meow', slug: 'leahmeow' },
+          { title: 'Skye Young', slug: 'skyeyoung' },
+          { title: 'SolaZola', slug: 'solazola' },
+          { title: 'Melody Marks', slug: 'melodymarks' },
+          { title: 'Nikky Dandeli', slug: 'nikkydandeli' },
+          { title: 'Yuiwoo', slug: 'yuiwoo' },
+          { title: 'Adriana Chechik', slug: 'adrianachechik' },
+          { title: 'Nicole Aniston', slug: 'nicoleaniston' },
+          { title: 'Carolina Jackson', slug: 'carolinajackson' },
+          { title: 'Carla Cute', slug: 'carlacute' },
+          { title: 'My Anny', slug: 'myanny' },
+          { title: 'Kenzie Reeves', slug: 'kenziereeves' },
+          { title: 'Telari Love', slug: 'telarilove' },
+          { title: 'Molly Little', slug: 'mollylittle' },
+          { title: 'AmateurTwo', slug: 'amateurtwo' },
+          { title: 'Bunny Rabbits', slug: 'bunnyrabbits' },
+          { title: 'Sugary Kitty', slug: 'sugarykitty' },
+          { title: 'Purple Bitch', slug: 'purplebitch' },
+          { title: 'Valentina Nappi', slug: 'valentinanappi' },
+          { title: 'Lexi Luna', slug: 'lexiluna' },
+          { title: 'Cutie Kim', slug: 'cutiekim' },
+          { title: 'Tru Kait', slug: 'trukait' },
+          { title: 'Carry Light', slug: 'carrylight' },
+          { title: 'Lizzy Wild', slug: 'lizzywild' },
+          { title: 'Gina Valentina', slug: 'ginavalentina' },
+          { title: 'Molly Red Wolf', slug: 'mollyredwolf' },
+          { title: 'Lauren Phillips', slug: 'laurenphillips' },
+          { title: 'Dani Daniels', slug: 'danidaniels' },
+          { title: 'Mysaaat', slug: 'mysaaat' },
+          { title: 'Anna Cherry', slug: 'annacherry' },
+          { title: 'Jenny Lux', slug: 'jennylux' },
+          { title: 'Estter Muniz', slug: 'esttermuniz' },
+          { title: 'Bunny Blondy', slug: 'bunnyblondy' },
+          { title: 'Arina Fox', slug: 'arinafox' },
+          { title: 'Rosie Rider', slug: 'rosierider' },
+          { title: 'Mila Lioness', slug: 'milalioness' },
+          { title: 'Eliza Ibarra', slug: 'elizaibarra' },
+          { title: 'Stacy Cruz', slug: 'stacycruz' },
+          { title: 'Lily Cute', slug: 'lilycute' },
+          { title: 'Autumn Falls', slug: 'autumnfalls' },
+          { title: 'Yinyleon', slug: 'yinyleon' },
+          { title: 'Kuporovaa Krupa', slug: 'kuporovaakrupa' },
+          { title: 'Sia Siberia', slug: 'siasiberia' },
+          { title: 'Nath Gomez', slug: 'nathgomez' },
+          { title: 'Diana Daniels', slug: 'dianadaniels' },
+          { title: 'Luxury Girl', slug: 'luxurygirl' },
+          { title: 'Johnny Sins', slug: 'johnnysins' },
+          { title: 'Skylar Vox', slug: 'skylarvox' },
+          { title: 'Little Caprice', slug: 'littlecaprice' },
+          { title: 'Alina Lopez', slug: 'alinalopez' },
+          { title: 'Luxury Mur', slug: 'luxurymur' },
+          { title: 'Kyler Quinn', slug: 'kylerquinn' },
+          { title: 'Yasmina Khan', slug: 'yasminakhan' },
+          { title: 'Jia Lissa', slug: 'jialissa' },
+          { title: 'Miss Lexa', slug: 'misslexa' },
+          { title: 'Krystal Boyd', slug: 'krystalboyd' },
+          { title: 'Leo Lulu', slug: 'leolulu' }
+        ] },
+        { title: 'Студии', items: [
+          { title: 'Bratty Sis', slug: 'brattysis' },
+          { title: 'Wow Girls', slug: 'wowgirls' },
+          { title: 'Nubiles Porn', slug: 'nubilesporn' },
+          { title: 'Adult Time', slug: 'adulttime' },
+          { title: 'Ultra Films', slug: 'ultrafilms' },
+          { title: 'Family XXX', slug: 'familyxxx' },
+          { title: 'Blacked', slug: 'blacked' },
+          { title: 'Family Strokes', slug: 'familystrokes' },
+          { title: 'LetsDoeIt!', slug: 'letsdoeit' },
+          { title: 'Vixen Plus', slug: 'vixenplus' },
+          { title: 'New Sensations', slug: 'newsensations' },
+          { title: 'Nubile Films', slug: 'nubilefilms' },
+          { title: 'Step Siblings Caught', slug: 'stepsiblingscaught' },
+          { title: 'Tiny 4K', slug: 'tiny4k' },
+          { title: 'Moms Teach Sex', slug: 'momsteachsex' },
+          { title: 'Naughty America', slug: 'naughtyamerica' },
+          { title: 'Pure Taboo', slug: 'puretaboo' },
+          { title: 'Hot Wife XXX', slug: 'hotwifexxx' },
+          { title: 'My Family Pies', slug: 'myfamilypies' },
+          { title: 'Vixen', slug: 'vixencom' },
+          { title: 'Sis Loves Me', slug: 'sislovesme' },
+          { title: 'Porn Force', slug: 'pornforce' },
+          { title: 'Dorcel Club', slug: 'dorcelclub' },
+          { title: 'Teen Fidelity', slug: 'teenfidelity' },
+          { title: 'NF Busty', slug: 'nfbusty' },
+          { title: 'Bare Back Studios', slug: 'barebackstudios' },
+          { title: 'My Friend\'s Hot Mom', slug: 'myfriendshotmom' },
+          { title: 'Team Skeet', slug: 'teamskeet' },
+          { title: 'Porn World', slug: 'pornworld' },
+          { title: 'Teen Mega World', slug: 'teenmegaworld' },
+          { title: 'Tushy', slug: 'tushy' },
+          { title: 'Cum 4K', slug: 'cum4k' },
+          { title: 'Passion HD', slug: 'passionhd' },
+          { title: '21 Naturals', slug: '21naturals' },
+          { title: 'Mom Wants to Breed', slug: 'momwantstobreed' },
+          { title: 'Porn Fidelity', slug: 'pornfidelity' },
+          { title: 'Princess Cum', slug: 'princesscum' },
+          { title: 'Exploited College Girls', slug: 'exploitedcollegegirls' },
+          { title: 'Deeper', slug: 'deeperofficial' },
+          { title: 'Blacked Raw', slug: 'blackedraw' },
+          { title: 'Net Video Girls', slug: 'nvg' },
+          { title: 'Oops Family', slug: 'oopsfamily' },
+          { title: 'Cam Soda', slug: 'camsoda' },
+          { title: 'Bellesa Plus', slug: 'bellesaplus' },
+          { title: 'Evil Angel', slug: 'evilangel' },
+          { title: 'Life Selector', slug: 'lifeselector' },
+          { title: 'White Boxxx', slug: 'whiteboxxx' },
+          { title: 'My Pervy Family', slug: 'mypervyfamily' },
+          { title: 'Mom Lover', slug: 'momlover' },
+          { title: 'JAV Hub', slug: 'javhub' },
+          { title: 'Pure Mature', slug: 'puremature' },
+          { title: 'Jav HD', slug: 'javhd' },
+          { title: '21 Sextury', slug: '21sextury' },
+          { title: 'Girl Cum', slug: 'girlcumofficial' },
+          { title: 'Lubed (Com)', slug: 'lubedcom' },
+          { title: 'Perv Mom', slug: 'pervmom' },
+          { title: 'Hegre', slug: 'hegre' },
+          { title: 'VIP 4K', slug: 'vip4k' },
+          { title: 'AV Jiali', slug: 'avjiali' },
+          { title: 'NoLube', slug: 'nolube' },
+          { title: 'Exxxtra Small', slug: 'exxxtrasmall' },
+          { title: 'Tonight\'s Girlfriend', slug: 'tonightsgirlfriend' },
+          { title: 'It\'s POV', slug: 'itspov' },
+          { title: 'Sex Art', slug: 'sexart' },
+          { title: 'Dad Crush', slug: 'dadcrush' },
+          { title: 'Spy Fam', slug: 'spyfam' },
+          { title: 'Transfixed', slug: 'transfixed' },
+          { title: 'Girlsway', slug: 'girlsway' },
+          { title: 'Exotic 4K', slug: 'exotic4k' },
+          { title: 'Luxure', slug: 'luxure' },
+          { title: 'Neuro Amour', slug: 'neuroamour' },
+          { title: 'Family Swap', slug: 'familyswap' },
+          { title: 'Mommy\'s Boy (Official)', slug: 'mommysboyofficial' },
+          { title: 'My Sister\'s Hot Friend', slug: 'mysistershotfriend' },
+          { title: 'Nuru Massage', slug: 'nurumassage' },
+          { title: 'Touch My Wife', slug: 'touchmywife' },
+          { title: 'Joy Mii', slug: 'joymii' },
+          { title: 'Backroom Casting Couch', slug: 'backroomcastingcouch' },
+          { title: 'Daughter Swap', slug: 'daughterswap' },
+          { title: 'ATK Girlfriends', slug: 'atkgirlfriends' },
+          { title: 'Caribbeancom', slug: 'caribbeancom' },
+          { title: 'Tushy Raw', slug: 'tushyraw' },
+          { title: 'Massage Girls 18', slug: 'massagegirls18' },
+          { title: 'Shop Lyfter', slug: 'shoplyfter' },
+          { title: 'Club Sweethearts', slug: 'clubsweethearts' },
+          { title: 'Porn Pros', slug: 'pornpros' },
+          { title: 'Animax AI', slug: 'animaxai' },
+          { title: 'A Girl Knows', slug: 'agirlknows' },
+          { title: 'Casting Couch X', slug: 'castingcouchx' },
+          { title: 'POVD', slug: 'povd' },
+          { title: 'Her Limit', slug: 'herlimit' },
+          { title: 'Holed', slug: 'holed' },
+          { title: 'BFFs', slug: 'bffs' },
+          { title: 'Family Therapy XXX', slug: 'familytherapyxxx' },
+          { title: 'Mommy\'s Girl (Com)', slug: 'mommysgirlcom' },
+          { title: 'Fit 18', slug: 'fit18' },
+          { title: 'StasyQ', slug: 'stasyq' },
+          { title: 'Met Art X', slug: 'metartx' },
+          { title: 'Teens Love Anal', slug: 'teensloveanal' },
+          { title: 'Cherry Pimps', slug: 'cherrypimps' }
+        ] }
+      ],
+      hdr: function () {
+        var ua = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Mobile Safari/537.36';
+        return {
+          'Accept': 'application/json, text/plain, */*',
+          'Accept-Language': 'ru-RU,ru;q=0.7',
+          'x-proxy-origin': 'https://beeg.com',
+          'x-proxy-referer': 'https://beeg.com/',
+          'x-proxy-user-agent': ua
+        };
+      },
+      get: function (url, ok, err) {
+        fetchWorkerFirst(url, ok, err, this.hdr());
+      },
+      buildUrl: function (params, slug) {
+        var page = params.page || 1;
+        var tag = String(slug || params.cat || 'index').toLowerCase();
+        return 'https://store.externulls.com/tag/videos/' + encodeURIComponent(tag) +
+          '?limit=48&offset=' + ((page > 1 ? page - 1 : 0) * 48);
+      },
+      parseList: function (arr) {
+        var out = [], seen = {};
+        if (!arr || !arr.length) return out;
+        for (var i = 0; i < arr.length; i++) {
+          var it = arr[i], f = it && it.file;
+          if (!f || !f.id || seen[f.id]) continue;
+          seen[f.id] = true;
+          var title = '';
+          var data = f.data || [];
+          for (var d = 0; d < data.length; d++) {
+            if (data[d] && data[d].cd_column === 'sf_name' && data[d].cd_value) { title = data[d].cd_value; break; }
+          }
+          if (!title && data[0] && data[0].cd_value) title = data[0].cd_value;
+          var fact = (it.fc_facts && it.fc_facts[0]) || {};
+          var th = (fact.fc_thumbs && fact.fc_thumbs.length) ? fact.fc_thumbs[0] : 0;
+          out.push({
+            name: title || 'Видео',
+            picture: 'https://thumbs.externulls.com/videos/' + f.id + '/' + th + '.webp?size=480x270',
+            preview: 'https://vp.externulls.com/' + f.id + '/0-0.mp4',
+            video: 'https://beeg.com/video/' + f.id,
+            time: formatDuration(f.fl_duration),
+            needParse: true,
+            source: 'beeg',
+            bookmark: {}
+          });
+        }
+        return out;
+      },
+      searchTag: function (q, cb) {
+        var done = false, ws = null, timer = null;
+        var fin = function (slug) {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          try { if (ws) ws.close(); } catch (e) { }
+          cb(slug || '');
+        };
+        try {
+          if (typeof WebSocket === 'undefined') { fin(''); return; }
+          timer = setTimeout(function () { fin(''); }, 4000);
+          ws = new WebSocket('wss://search.externulls.com/');
+          ws.onopen = function () {
+            try { ws.send(JSON.stringify({ type: 'search', ignore_stats: true, payload: { Search_string: q, offset: 0, limit: 5 } })); } catch (e) { fin(''); }
+          };
+          ws.onmessage = function (m) {
+            var arr = null;
+            try { arr = JSON.parse(m.data); } catch (e) { }
+            var slug = '';
+            if (arr && arr.length) {
+              for (var i = 0; i < arr.length; i++) { if (arr[i] && arr[i].tg_slug) { slug = arr[i].tg_slug; break; } }
+            }
+            fin(slug);
+          };
+          ws.onerror = function () { fin(''); };
+          ws.onclose = function () { fin(''); };
+        } catch (e) { fin(''); }
+      },
+      loadList: function (params, success, error) {
+        var self = this;
+        var go = function (slug, next) {
+          self.get(self.buildUrl(params, slug), function (text) {
+            var arr = null;
+            try { arr = typeof text === 'string' ? JSON.parse(text) : text; } catch (e) { arr = null; }
+            var list = self.parseList(arr);
+            if (list.length) {
+              success({
+                results: Utils.fixList(list),
+                collection: true,
+                total_pages: 100
+              });
+            } else if (next) next();
+            else error();
+          }, function () {
+            if (next) next();
+            else error();
+          });
+        };
+        if (params.search) {
+          var q = String(params.search).replace(/^\s+|\s+$/g, '');
+          var guess = q.toLowerCase().replace(/[^a-z0-9]+/g, '');
+          self.searchTag(q, function (found) {
+            var tries = [];
+            if (found) tries.push(String(found).toLowerCase());
+            if (guess && tries.indexOf(guess) < 0) tries.push(guess);
+            var i = 0;
+            var next = function () {
+              if (i >= tries.length) { error(); return; }
+              go(tries[i++], next);
+            };
+            next();
+          });
+          return;
+        }
+        go(params.cat || 'index', null);
+      },
+      getVideoUrl: function (element, success, error) {
+        var self = this;
+        var idm = /(\d{6,})\s*$/.exec(String(element.video || ''));
+        if (!idm) { error('Beeg: не найден id видео'); return; }
+        var host = 'https://video.beeg.com';
+        var extra = { headers: { 'Referer': 'https://beeg.com/', 'Origin': 'https://beeg.com' } };
+        self.get('https://store.externulls.com/video/play_url/' + idm[1], function (txt) {
+          var path = String(txt || '').replace(/^[\s"']+|[\s"']+$/g, '');
+          if (path.indexOf('key=') !== 0) {
+            error('Beeg: play_url вернул не ссылку (' + path.slice(0, 80) + ')');
+            return;
+          }
+          var master = host + '/' + path;
+          var give = function (map) {
+            var rows = [];
+            for (var k in map) rows.push({ k: k, n: parseInt(k, 10) || 0 });
+            rows.sort(function (a, b) { return b.n - a.n; });
+            var ordered = {};
+            rows.forEach(function (r) { ordered[r.k] = map[r.k]; });
+            ordered['HLS (Auto)'] = master;
+            var mainUrl = qualityDefault(map) || master;
+            success(mainUrl, ordered, extra);
+          };
+          fetchText(master, function (pl) {
+            var map = {}, lines = String(pl || '').split(/\r?\n/);
+            for (var i = 0; i < lines.length; i++) {
+              if (lines[i].indexOf('#EXT-X-STREAM-INF') !== 0) continue;
+              var u = String(lines[i + 1] || '').replace(/^\s+|\s+$/g, '');
+              if (!u || u.charAt(0) === '#') continue;
+              if (u.charAt(0) === '/') u = host + u;
+              else if (u.indexOf('http') !== 0) u = master.replace(/[^\/]*$/, '') + u;
+              var label = (/\/(\d{3,4}p)\//.exec(u) || [])[1];
+              if (!label) {
+                var rm = /RESOLUTION=(\d+)x(\d+)/.exec(lines[i]);
+                if (rm) label = Math.min(parseInt(rm[1], 10), parseInt(rm[2], 10)) + 'p';
+              }
+              if (label && !map[label]) map[label] = u;
+            }
+            give(map);
+          }, function () {
+            give({});
+          }, { 'Accept': '*/*', 'Accept-Language': 'ru-RU,ru;q=0.7' });
+        }, function () {
+          error('Beeg: не удалось получить ссылку на видео (play_url)');
+        });
+      }
+    },
     strip2: {
       name: 'Strip2',
       baseUrl: 'https://vps402.strip2.co',
