@@ -12032,14 +12032,14 @@
       cfg.forEach(function (it) {
         var need = !!BLOCK[it.key];
         var want = it.enabled;
-        if (!it.enabled && it.auto && (can || it.why !== 'env')) want = true;
+        if (!it.enabled && it.auto && it.why !== 'down' && (can || it.why !== 'env')) want = true;
         if (!can && need && !it.forced && want) want = false;
         if (want !== it.enabled) {
           it.enabled = want;
           if (want) { it.auto = false; it.why = ''; on.push(it.key); }
           else { it.auto = true; it.why = 'env'; off.push(it.key); }
           changed = true;
-        } else if (!it.enabled && it.auto && !can && need && it.why !== 'env') {
+        } else if (!it.enabled && it.auto && !can && need && it.why !== 'env' && it.why !== 'down') {
           it.why = 'env'; changed = true;
         }
       });
@@ -12051,6 +12051,156 @@
       }
     }
     return { run: run, canSetHeaders: canSetHeaders };
+  })();
+
+  var HealthCheck = (function () {
+    var TTL = 6 * 3600 * 1000;
+    var TIMEOUT = 8000;
+    var PARALLEL = 6;
+    var RETRY_DELAYS = [0, 3000, 6000];
+    var running = false;
+    var VIA_XH = { xhamster: 1, pornhub: 1, redtube: 1 };
+    var VIA_WORKER = { pornone: 1, ebalovo: 1, beeg: 1, archivebate: 1 };
+    function isUrl(u) { return typeof u === 'string' && /^https?:\/\//i.test(u); }
+    function listUrl(key, src) {
+      var u = '';
+      try {
+        if (typeof src.buildUrl === 'function') u = src.buildUrl({ page: 1 });
+        if (!isUrl(u) && typeof src.buildUrls === 'function') { var arr = src.buildUrls({ page: 1 }); u = arr && arr[0]; }
+        if (!isUrl(u) && key === 'chaturbate') u = src.roomsUrl(0, 30, '', '');
+        if (!isUrl(u) && key === 'stripchat') u = src.baseUrl + '/api/front/models?limit=20&offset=0&primaryTag=girls&sortBy=viewersRating';
+        if (!isUrl(u) && key === 'cam4') u = 'https://www.cam4.com/directoryCams?directoryJson=true&online=true&page=1';
+        if (!isUrl(u) && key === 'bongacams') u = src.baseUrl + '/tools/listing_v3.php?livetab=female&is_mobile=true&limit=20&offset=0';
+        if (!isUrl(u) && key === 'upornia') u = src.baseUrl + '/api/json/videos2/14400/str/latest-updates/' + src.perPage + '/..1.all...json';
+        if (!isUrl(u) && key === 'camsoda') u = src.apiUrl('girls', '', false, 1);
+        if (!isUrl(u) && key === 'onscreens') u = src.baseUrl + '/v1/enhanced-search?q=cam&limit=' + src.perPage + '&sort=created_at';
+      } catch (e) { u = ''; }
+      return isUrl(u) ? u : '';
+    }
+    function srcHeaders(src) {
+      var h = null;
+      try { h = src.apiHdrs || (typeof src.hdr === 'function' ? src.hdr() : null); } catch (e) { h = null; }
+      var out = {};
+      try {
+        if (Lampa.Platform && Lampa.Platform.is && Lampa.Platform.is('android') && navigator.userAgent) out['User-Agent'] = navigator.userAgent;
+      } catch (e) { }
+      if (h && typeof h === 'object') for (var k in h) out[k] = h[k];
+      return out;
+    }
+    function routesFor(key, src) {
+      var url = listUrl(key, src);
+      if (!url) return null;
+      var hdr = srcHeaders(src);
+      var direct = { url: url, headers: hdr };
+      if (VIA_XH[key] && !(key !== 'xhamster' && xhIsAndroid())) {
+        var ph = key === 'xhamster' ? xhProxyHeaders() : { 'X-Retry': '2' };
+        return [{ url: XH_PROXY + encodeURIComponent(url), headers: ph }, direct];
+      }
+      if (VIA_WORKER[key]) return [{ url: CORS_PROXY + encodeURIComponent(url), headers: {} }, direct];
+      return [direct];
+    }
+    function probe(route, cb) {
+      var done = false, t = null, req = null;
+      function fin(ok) {
+        if (done) return;
+        done = true;
+        clearTimeout(t);
+        try { if (!ok && req && req.clear) req.clear(); } catch (e) { }
+        cb(ok);
+      }
+      t = setTimeout(function () { fin(false); }, TIMEOUT + 1000);
+      try {
+        req = new Lampa.Reguest();
+        var prm = { dataType: 'text', timeout: TIMEOUT };
+        if (route.headers && Object.keys(route.headers).length) prm.headers = route.headers;
+        req.native(route.url, function (res) {
+          fin(typeof res === 'object' ? !!res : String(res || '').length > 0);
+        }, function () { fin(false); }, false, prm);
+      } catch (e) { fin(false); }
+    }
+    function pingOnce(routes, cb) {
+      var i = 0;
+      (function next() {
+        if (i >= routes.length) return cb(false);
+        probe(routes[i++], function (ok) { if (ok) cb(true); else next(); });
+      })();
+    }
+    function run() {
+      if (running) return;
+      try { if (typeof navigator !== 'undefined' && navigator.onLine === false) return; } catch (e) { }
+      var last = parseInt(Lampa.Storage.get('pisi_health_t', 0), 10) || 0;
+      if (Date.now() - last < TTL) return;
+      var jobs = [], byKey = {}, seen = {};
+      getSourcesConfig().forEach(function (it) {
+        var src = Sources[it.key];
+        if (!src) return;
+        var checkOff = it.enabled && !it.forced;
+        var checkOn = !it.enabled && it.auto && it.why === 'down';
+        if (!checkOff && !checkOn) return;
+        var routes = routesFor(it.key, src);
+        if (!routes) return;
+        var id = routes[0].url;
+        byKey[it.key] = id;
+        if (seen[id]) return;
+        seen[id] = true;
+        jobs.push({ id: id, routes: routes });
+      });
+      if (!jobs.length) { Lampa.Storage.set('pisi_health_t', Date.now()); return; }
+      running = true;
+      var result = {}, pending = jobs.slice(), round = 0;
+      function finish() {
+        running = false;
+        var alive = 0;
+        for (var k in result) if (result[k]) alive++;
+        if (!alive) return;
+        var cfg = getSourcesConfig(), off = [], on = [];
+        cfg.forEach(function (it) {
+          var id = byKey[it.key];
+          if (!id || !(id in result)) return;
+          if (result[id] === false && it.enabled && !it.forced) {
+            it.enabled = false; it.auto = true; it.why = 'down';
+            off.push(it.key);
+          } else if (result[id] === true && !it.enabled && it.auto && it.why === 'down') {
+            it.enabled = true; it.auto = false; it.why = '';
+            on.push(it.key);
+          }
+        });
+        Lampa.Storage.set('pisi_health_t', Date.now());
+        if (!off.length && !on.length) return;
+        saveSourcesConfig(cfg);
+        var nm = function (keys) { return keys.map(function (k) { return Sources[k] ? Sources[k].name : k; }).join(', '); };
+        if (off.length) Lampa.Noty.show('Не отвечают, отключены: ' + nm(off));
+        if (on.length) Lampa.Noty.show('Снова доступны: ' + nm(on));
+      }
+      function doRound() {
+        var list = pending, i = 0, active = 0;
+        pending = [];
+        function after() {
+          round++;
+          if (!pending.length || round >= RETRY_DELAYS.length) {
+            pending.forEach(function (j) { result[j.id] = false; });
+            finish();
+            return;
+          }
+          setTimeout(doRound, RETRY_DELAYS[round]);
+        }
+        function next() {
+          while (active < PARALLEL && i < list.length) {
+            (function (job) {
+              active++;
+              pingOnce(job.routes, function (ok) {
+                if (ok) result[job.id] = true; else pending.push(job);
+                active--;
+                if (i >= list.length && active === 0) after(); else next();
+              });
+            })(list[i++]);
+          }
+        }
+        next();
+      }
+      doRound();
+    }
+    return { run: run };
   })();
   function ApiDirect() {
     var _this = this;
@@ -13148,6 +13298,7 @@
       addFilter();
       addSettings();
       try { DeviceCheck.run(false); } catch (e) { }
+      setTimeout(function () { try { HealthCheck.run(); } catch (e) { } }, 10000);
       setTimeout(function () { try { warmIcons(); } catch (e) { } }, 3000);
       try {
         Lampa.Storage.listener.follow('change', function (e) {
