@@ -2019,19 +2019,28 @@
   function openSimilar(card_data) {
     openRelatedActivity(card_data, 'Похожее', { mode: 'related', src: card_data.source, url: card_data.video });
   }
+  function performerLabels(card_data) {
+    var R = window.PisiRelated, m = R && card_data && R.mods[card_data.source];
+    return {
+      title: (m && m.performersTitle) || 'Актрисы / актёры в видео',
+      loader: (m && m.performersLoader) || 'Показать актрис этого видео…',
+      empty: (m && m.performersEmpty) || 'В видео актрисы не указаны'
+    };
+  }
   function relatedMenuBlocks(card_data, performers, loaderItem) {
     var items = [];
+    var labels = performerLabels(card_data);
     if (similarSupported(card_data)) {
       items.push({ title: 'Похожее', separator: true });
       items.push({ title: 'Похожие видео', onSelect: function () { openSimilar(card_data); } });
     }
     if (performers && performers.length) {
-      items.push({ title: 'Актрисы / актёры в видео', separator: true });
+      items.push({ title: labels.title, separator: true });
       performers.forEach(function (pf) {
         items.push({ title: pf.name, onSelect: function () { openPerformer(card_data, pf); }, pisi_performer: pf });
       });
     } else if (loaderItem && relatedSupported(card_data)) {
-      items.push({ title: 'Актрисы / актёры в видео', separator: true });
+      items.push({ title: labels.title, separator: true });
       items.push(loaderItem);
     }
     return items;
@@ -10234,6 +10243,161 @@
         });
       }
     },
+    hiden: {
+      name: 'Hiden',
+      baseUrl: 'https://hiden.live',
+      sorts: [
+        { title: 'Новые', value: '' },
+        { title: 'В тренде', value: 'trend' },
+        { title: 'ТОП за 3 дня', value: 'popular-3-days' },
+        { title: 'ТОП за месяц', value: 'popular-3-months' },
+        { title: 'ТОП за всё время', value: 'popular' },
+        { title: 'Лучший рейтинг', value: 'top-rated' }
+      ],
+      categories: [
+        { title: 'Все', slug: '' },
+        { title: 'Домашнее порно', slug: 'domashnee-porno' },
+        { title: 'Скрытая камера', slug: 'skrytaya-kamera' },
+        { title: 'Оральный секс', slug: 'oralnyj-seks' },
+        { title: 'Любительское порно', slug: 'lubitelskoe-porno' },
+        { title: 'Анальный секс', slug: 'analnyj-seks' },
+        { title: 'Зумерское порно', slug: 'zumerskoe-porno' },
+        { title: 'Милфы', slug: 'milfs' },
+        { title: 'Массаж', slug: 'massazh' },
+        { title: 'На улице / На публике', slug: 'na-ulice' },
+        { title: 'Чат рулетка 18+', slug: 'chat-ruletka' },
+        { title: 'Виртуальный секс', slug: 'virtualnyj-seks' },
+        { title: 'Onlyfans сливы', slug: 'onlyfans-slivy' },
+        { title: 'Вписки и вечеринки', slug: 'vpiski-tusovki-vecherinki' },
+        { title: 'Куколды', slug: 'kukoldy' },
+        { title: 'Женский оргазм', slug: 'zhenskij-orgazm' },
+        { title: 'Лесбиянки', slug: 'lesbiyanki' },
+        { title: 'Мастурбация', slug: 'masturbaciya' },
+        { title: 'Втроём ЖМЖ', slug: 'vtroyom-zhmzh' },
+        { title: 'Групповой секс', slug: 'gruppovoj-seks' },
+        { title: 'Втроём МЖМ', slug: 'vtroyom-mzhm' },
+        { title: 'Измена', slug: 'izmena' },
+        { title: 'Камшоты', slug: 'kamshoty' },
+        { title: 'Большие сиськи', slug: 'bolshie-siski' },
+        { title: 'Большие жопы', slug: 'bolshie-zhopy' },
+        { title: 'Треш Порно', slug: 'tresh-porno' }
+      ],
+      buildUrl: function (params) {
+        var base = 'https://hiden.live';
+        var page = params.page || 1;
+        var tail = page > 1 ? 'page=' + page : '';
+        var query = String(params.search || '').replace(/^\s+|\s+$/g, '');
+        if (query) return base + '/?q=' + encodeURIComponent(query) + (tail ? '&' + tail : '');
+        if (params.cat) return base + '/category/' + params.cat + '/' + (tail ? '?' + tail : '');
+        var path = params.sort === 'trend' ? '' : (params.sort || 'new');
+        return base + '/' + (path ? path + '/' : '') + (tail ? '?' + tail : '');
+      },
+      parseList: function (html) {
+        var base = 'https://hiden.live';
+        var BAD = /малолет|несовершеннолет|маленьк\S*\s+девоч|детск|школьниц|\bloli|little\s+girl|child|pedo|педо|pre-?teen|under\s?age|\b(?:[0-9]|1[0-7])\s?(?:yo|y\.o|years?\s+old)\b|\b(?:[0-9]|1[0-7])-?летн/i;
+        var doc = new DOMParser().parseFromString(html, 'text/html');
+        var items = doc.querySelectorAll('article.card');
+        var list = [], seen = {};
+        for (var i = 0; i < items.length; i++) {
+          var item = items[i];
+          var a = item.querySelector('a.thumb-wrapper[href]') || item.querySelector('a[href*="/porno/"]');
+          var img = item.querySelector('img.thumb') || item.querySelector('img');
+          if (!a || !img) continue;
+          var href = absUrl(a.getAttribute('href') || '', base);
+          if (seen[href]) continue;
+          var pic = img.getAttribute('src') || '';
+          if (!pic || /^data:/i.test(pic)) pic = img.getAttribute('data-auto-preview-src') || img.getAttribute('data-src') || '';
+          if (!pic) continue;
+          var titleEl = item.querySelector('.card-title');
+          var title = ((titleEl ? titleEl.textContent : '') || img.getAttribute('alt') || 'Видео').replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '');
+          if (BAD.test(title)) continue;
+          seen[href] = true;
+          var timeEl = item.querySelector('.duration-badge');
+          var clip = item.querySelector('video.hover-preview');
+          list.push({
+            name: title,
+            picture: absUrl(pic, base),
+            preview: clip ? (clip.getAttribute('data-preview-clip-url') || '') : '',
+            quality: '',
+            video: href,
+            time: timeEl ? timeEl.textContent.replace(/\s+/g, '').replace(/^\s+|\s+$/g, '') : '',
+            needParse: true,
+            source: 'hiden',
+            bookmark: {}
+          });
+        }
+        return list;
+      },
+      loadList: function (params, success, error) {
+        var self = this;
+        var page = params.page || 1;
+        var query = String(params.search || '').replace(/^\s+|\s+$/g, '');
+        var viaApi = function () {
+          fetchText('https://hiden.live/api/search/videos/?q=' + encodeURIComponent(query) + '&limit=50', function (text) {
+            try {
+              var j = JSON.parse(text), res = j.results || [], list = [];
+              for (var i = 0; i < res.length; i++) {
+                if (!res[i].url || !res[i].title) continue;
+                list.push({
+                  name: res[i].title,
+                  picture: res[i].thumbnail || '',
+                  preview: '',
+                  quality: '',
+                  video: absUrl(res[i].url, 'https://hiden.live'),
+                  time: '',
+                  needParse: true,
+                  source: 'hiden',
+                  bookmark: {}
+                });
+              }
+              if (!list.length) { error(); return; }
+              success({ results: Utils.fixList(list), collection: true, total_pages: 1 });
+            } catch (e) {
+              error();
+            }
+          }, error);
+        };
+        fetchText(this.buildUrl(params), function (html) {
+          try {
+            var list = self.parseList(html);
+            if (!list.length) {
+              if (query && page === 1) viaApi(); else error();
+              return;
+            }
+            var hasNext = /data-has-next="true"/.test(html) || /rel="next"/.test(html);
+            success({
+              results: Utils.fixList(list),
+              collection: true,
+              total_pages: hasNext ? page + 1 : page
+            });
+          } catch (e) {
+            error();
+          }
+        }, error);
+      },
+      getVideoUrl: function (element, success, error) {
+        var BASE = 'https://hiden.live';
+        fetchText(element.video, function (html) {
+          var qualityMap = {};
+          var re = /<source[^>]+src="([^"]+)"[^>]*>/gi, m;
+          while ((m = re.exec(html))) {
+            var tag = m[0];
+            var t = /title="([^"]*)"/.exec(tag);
+            var k = t && t[1] ? t[1] : 'mp4';
+            if (!qualityMap[k]) qualityMap[k] = absUrl(m[1], BASE);
+          }
+          if (!Object.keys(qualityMap).length) {
+            var one = /"contentUrl"\s*:\s*"([^"]+)"/.exec(html) || /property="og:video(?::url)?"\s+content="([^"]+)"/.exec(html);
+            if (one) qualityMap.mp4 = absUrl(one[1].replace(/\\\//g, '/'), BASE);
+          }
+          var mainUrl = qualityDefault(qualityMap);
+          if (mainUrl) success(mainUrl, qualityMap, { headers: { 'Referer': BASE + '/' } });
+          else error('Ссылка на видео Hiden не найдена');
+        }, function () {
+          error('Ошибка загрузки страницы');
+        });
+      }
+    },
     pornoblesk: {
       name: 'PornoBlesk',
       baseUrl: 'https://wvw.pornoblesk.art',
@@ -11687,6 +11851,40 @@
         return Sources.video24.parseList(text);
       }
     });
+    var hidenSeen = {};
+    R.register(['hiden'], {
+      performersTitle: 'Категории и теги',
+      performersLoader: 'Показать категории и теги видео…',
+      performersEmpty: 'У видео нет категорий и тегов',
+      performers: function (html) {
+        var doc = R.doc(html), row = doc.querySelector('#videoTagsRow'), out = [];
+        if (!row) return out;
+        var links = row.querySelectorAll('a[href*="/category/"], a[href*="/tag/"]');
+        for (var i = 0; i < links.length; i++) {
+          var m = /\/((?:category|tag)\/[^\/"?#]+)/.exec(links[i].getAttribute('href') || '');
+          var name = R.decode(links[i].textContent);
+          if (m && name && name.length < 80) out.push({ name: name, uri: m[1] });
+        }
+        return out;
+      },
+      performerUrl: function (uri, page, pageUrl) {
+        return (R.host(pageUrl) || 'https://hiden.live') + '/' + uri + '/' + (page > 1 ? '?page=' + page : '');
+      },
+      performerList: function (text, url) {
+        var pm = /[?&]page=(\d+)/.exec(url), pg = pm ? parseInt(pm[1], 10) : 1;
+        var cp = /data-current-page="(\d+)"/.exec(text);
+        if (pg > 1 && cp && parseInt(cp[1], 10) !== pg) return [];
+        var key = url.replace(/[?&]page=\d+/, '');
+        if (pg === 1 || !hidenSeen[key]) hidenSeen[key] = {};
+        var seen = hidenSeen[key];
+        var list = Sources.hiden.parseList(text).filter(function (c) {
+          if (seen[c.video]) return false;
+          seen[c.video] = 1;
+          return true;
+        });
+        return list;
+      }
+    });
   })(window.PisiRelated);
   Object.keys(Sources).forEach(function (key) {
     var src = Sources[key];
@@ -11996,7 +12194,7 @@
   var DeviceCheck = (function () {
     var BLOCK = {};
     ('eporner xvideos redtube pornhub youporn xgroovy chaturbate archivebate showcamrips onscreens eporner_gay xxxi porno666 ' +
-     'pornone xvideos_gay wowxxx xvideos_trans rusoska trahkino whoreshub noodle sosushka video24 vtrahe ebasos xxxperevod xmovies slivach sxyprn')
+     'pornone xvideos_gay wowxxx xvideos_trans rusoska trahkino whoreshub noodle sosushka video24 hiden vtrahe ebasos xxxperevod xmovies slivach sxyprn')
       .split(' ').forEach(function (k) { BLOCK[k] = 1; });
     function canSetHeaders() {
       try {
@@ -12752,17 +12950,18 @@
     var relBack = currentController();
     ensureMenuStyle();
     var cachedPerf = perfCache[card_data && card_data.video] || null;
+    var labels = performerLabels(card_data);
     var loader = {
-      title: 'Показать актрис этого видео…',
+      title: labels.loader,
       onSelect: function () {
         loadPerformers(card_data, function (list) {
           if (!list.length) {
-            Lampa.Noty.show('В видео актрисы не указаны');
+            Lampa.Noty.show(labels.empty);
             Lampa.Controller.toggle(relBack);
             return;
           }
           Lampa.Select.show({
-            title: 'Актрисы / актёры в видео',
+            title: labels.title,
             items: list.map(function (pf) { return { title: pf.name, pf: pf }; }),
             onSelect: function (m) { Lampa.Controller.toggle(relBack); openPerformer(card_data, m.pf); },
             onBack: function () { Lampa.Controller.toggle(relBack); }
