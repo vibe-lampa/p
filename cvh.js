@@ -1,19 +1,6 @@
 (function () {
   'use strict';
 
-  /*
-   * CDNVideoHub direct — Lampa plugin, no Lampac server.
-   * ES5 only (Chromium 38 / old TV WebView).
-   *
-   * API (open, no auth):
-   *   GET https://plapi.cdnvideohub.com/api/v1/player/sv/playlist?pub=<pub>&aggr=<kp|imdb|tmdb|mali>&id=<id>
-   *       -> flat list of {season, episode, voiceStudio, voiceType, vkId}
-   *   GET https://plapi.cdnvideohub.com/api/v1/player/sv/video/<vkId>
-   *       -> {sources: {hlsUrl, dashUrl, mpegFullHdUrl, mpegHighUrl, mpegMediumUrl, mpegLowUrl, mpegLowestUrl, mpegTinyUrl}}
-   *
-   * Config is hardcoded in CFG below.
-   */
-
   if (window.cvh_plugin) return;
   window.cvh_plugin = true;
 
@@ -23,8 +10,6 @@
     pub: '747',
     aggr: 'kp,imdb,tmdb,mali',
     referer: 'https://animego.org/',
-    // Прокси для браузера (там Referer/Origin из JS не подделать). Формат: https://host/?url=<encoded>
-    // Пусто = без прокси. Прокси должен слать Referer/Origin animego.org и отдавать CORS-заголовки.
     proxy: 'https://cvh.lampasochka.workers.dev/'
   };
   function api() { return API_DEFAULT; }
@@ -38,14 +23,9 @@
     ['mpegTinyUrl', '144p']
   ];
 
-  /* ---------- helpers ---------- */
-
-  // okcdn hotlink check: the inner <video> must not send the Lampa page as Referer.
-  // Chromium < 45 (old webOS) understands only legacy "never"; newer engines take the last valid
-  // value, so both metas are added: "never" first, "no-referrer" second.
   var REF_METAS = [];
   var REF_TIMER = 0;
-  var CVH_ON = false; // true while our stream is in the inner player
+  var CVH_ON = false;
 
   function noReferrer(on) {
     try {
@@ -69,7 +49,6 @@
     } catch (e) {}
   }
 
-  // Player 'destroy' also fires when switching episodes: drop the meta only if no new 'start' follows
   function noReferrerLater() {
     clearTimeout(REF_TIMER);
     REF_TIMER = setTimeout(function () {
@@ -78,9 +57,6 @@
     }, 15000);
   }
 
-  // Lampa creates <video crossorigin="anonymous"> => media is fetched in CORS mode.
-  // okcdn/vk mp4 do not send Access-Control-Allow-Origin, so the inner player fails while
-  // external players (no CORS) work. Without the attribute a plain no-cors fetch is used.
   function stripCors(v) {
     try {
       if (v && v.hasAttribute && v.hasAttribute('crossorigin')) {
@@ -113,7 +89,6 @@
     return data || null;
   }
 
-  // native first, then ajax; last raw answer is kept for on-screen diagnostics
   function request(net, url, ok, fail) {
     var full = url;
     var opt = { dataType: 'text', timeout: 10000 };
@@ -149,7 +124,6 @@
     }
     var isBrowser = false;
     try { isBrowser = !!(Lampa.Platform && Lampa.Platform.is('browser')); } catch (e) {}
-    // в браузере заголовки Referer/Origin не подделать — сразу идём через прокси
     if (CFG.proxy && isBrowser) viaProxy(0); else direct();
   }
 
@@ -215,7 +189,6 @@
     return s.indexOf('//') === 0 ? 'https:' + s : s;
   }
 
-  // shape-agnostic search for stream links anywhere in the answer
   function collect(node, key, out, depth) {
     if (node === null || node === undefined || depth > 7) return;
     var k = String(key || '');
@@ -288,8 +261,6 @@
       cb(ids);
     });
   }
-
-  /* ---------- component ---------- */
 
   function component(object) {
     var network = new Lampa.Reguest();
@@ -651,8 +622,6 @@
     };
   }
 
-  /* ---------- registration ---------- */
-
   var CSS = '' +
     '.cvh-item{position:relative;border-radius:.3em;background-color:rgba(0,0,0,0.3);display:flex}' +
     '.cvh-item+.cvh-item{margin-top:1.5em}' +
@@ -713,7 +682,6 @@
         open(movie);
       }
     };
-    // не затираем манифест другого плагина (online.js)
     if (!Lampa.Manifest.plugins) Lampa.Manifest.plugins = manifest;
 
     Lampa.Component.add('cvh', component);
@@ -738,7 +706,7 @@
 
     try {
       Lampa.Player.listener.follow('start', function () {
-        if (CVH_ON) noReferrer(true); // cancels pending removal after episode switch
+        if (CVH_ON) noReferrer(true);
       });
       Lampa.Player.listener.follow('ready', function () {
         if (!CVH_ON) return;
@@ -754,12 +722,11 @@
       });
     } catch (e) {}
 
-    // fallback: CORS failure on a video that still has crossorigin (quality switch, new element)
     document.addEventListener('error', function (e) {
       var v = e.target;
       if (!CVH_ON || !isPlayerVideo(v) || !v.hasAttribute('crossorigin')) return;
       stripCors(v);
-      e.stopImmediatePropagation(); // hide this first failure from Lampa's error handler
+      e.stopImmediatePropagation();
       reloadVideo(v);
     }, true);
 
