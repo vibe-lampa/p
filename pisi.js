@@ -8008,6 +8008,410 @@
       }
     },
 
+    tizam: {
+      name: 'Tizam',
+      baseUrl: 'https://ca.tizam.me',
+      sorts: [
+        { title: 'Новое', value: '' },
+        { title: 'Популярное', value: 'populyarnye_porno_filmy' },
+        { title: 'Сейчас смотрят', value: 'sejchas_smotryat' }
+      ],
+      categories: [{ title: 'Все', slug: '' }],
+      catGroups: [
+        { title: 'Разделы', items: [
+          { title: "Новое", slug: "poslednie_postupleniya" },
+          { title: "Популярное", slug: "populyarnye_porno_filmy" },
+          { title: "Сейчас смотрят", slug: "sejchas_smotryat" },
+          { title: "Ролики", slug: "korotkometrazhnye" },
+          { title: "Эротика+", slug: "cinema/erotika" },
+          { title: "Музыкальные клипы", slug: "muzykal_nye_klipy" },
+          { title: "Модели (каталог)", slug: "aktrisy" },
+          { title: "Студии (каталог)", slug: "studii" }
+        ] },
+        { title: 'Категории фильмов', items: [
+          { title: "С русским переводом", slug: "fil_my_dlya_vzroslyh/s_russkim_perevodom" },
+          { title: "Русские", slug: "fil_my_dlya_vzroslyh/russkoe_porno" },
+          { title: "Полнометражные с сюжетом", slug: "fil_my_dlya_vzroslyh/polnometrazhnye" },
+          { title: "Новинки по годам", slug: "fil_my_dlya_vzroslyh/novinki" },
+          { title: "All sex", slug: "fil_my_dlya_vzroslyh/all_sex" },
+          { title: "Анал и большие попки", slug: "fil_my_dlya_vzroslyh/anal_seks_bol_shie_popki" },
+          { title: "Азиатки", slug: "fil_my_dlya_vzroslyh/aziatki" },
+          { title: "Большая грудь", slug: "fil_my_dlya_vzroslyh/bol_shaya_grud" },
+          { title: "Групповой секс", slug: "fil_my_dlya_vzroslyh/groupvideo" },
+          { title: "Доминирование", slug: "fil_my_dlya_vzroslyh/dominirovanie" },
+          { title: "Зрелые", slug: "fil_my_dlya_vzroslyh/zrelye" },
+          { title: "Инцест (семейное)", slug: "fil_my_dlya_vzroslyh/incest" },
+          { title: "Итальянские", slug: "fil_my_dlya_vzroslyh/italyan_porn" },
+          { title: "Классика и ретро", slug: "fil_my_dlya_vzroslyh/klassika" },
+          { title: "Любительское", slug: "fil_my_dlya_vzroslyh/lyubitel_skoe_porno" },
+          { title: "Молодые 18+", slug: "fil_my_dlya_vzroslyh/podrostki_18" },
+          { title: "Немецкие", slug: "fil_my_dlya_vzroslyh/nemeckie_pornofil_my" },
+          { title: "Оральный секс", slug: "fil_my_dlya_vzroslyh/minet" },
+          { title: "Пышечки", slug: "fil_my_dlya_vzroslyh/pyshechki" },
+          { title: "Свингеры и измена", slug: "fil_my_dlya_vzroslyh/svingery" },
+          { title: "Соло девушки", slug: "fil_my_dlya_vzroslyh/zhenskaya_masturbaciya" },
+          { title: "Темнокожие", slug: "fil_my_dlya_vzroslyh/temnokozhie" }
+        ] },
+        { title: 'Подборки и студии', items: [
+          { title: "1080", slug: "podborki/1080" },
+          { title: "Amateurs", slug: "podborki/amateurs" },
+          { title: "AVN Award Winners", slug: "podborki/avn_award_winners" },
+          { title: "Aрабки", slug: "podborki/arabki" },
+          { title: "Bukkake", slug: "podborki/bukkake" },
+          { title: "Censored", slug: "podborki/censored" },
+          { title: "Cheerleaders", slug: "podborki/cheerleaders" },
+          { title: "Compilation", slug: "podborki/compilation" },
+          { title: "Cosplay", slug: "podborki/cosplay" },
+          { title: "Cuckold", slug: "podborki/cuckold" },
+          { title: "Cumshot", slug: "podborki/cumshot" },
+          { title: "Directed by Women", slug: "podborki/directed_by_women" },
+          { title: "Domination", slug: "podborki/domination" },
+          { title: "Family Roleplay", slug: "podborki/family_roleplay" },
+          { title: "Family sex", slug: "podborki/family_sex" },
+          { title: "Feature", slug: "podborki/feature" },
+          { title: "Foot Fetish", slug: "podborki/foot_fetish" },
+          { title: "Footjob", slug: "podborki/footjob" },
+          { title: "Foreign", slug: "podborki/foreign" },
+          { title: "Handjob", slug: "podborki/handjob" },
+          { title: "Horror", slug: "podborki/horror" },
+          { title: "Hot Mommy", slug: "podborki/hot_mommy" },
+          { title: "Kisankanna", slug: "podborki/kisankanna" },
+          { title: "Made for Women", slug: "podborki/made_for_women" },
+          { title: "Musical", slug: "podborki/musical" },
+          { title: "Old Man", slug: "podborki/old_man" },
+          { title: "Premium", slug: "podborki/premium_vip" },
+          { title: "Roy Alexandre", slug: "podborki/roy_alexandre" },
+          { title: "Tik Tok", slug: "podborki/tik_tok" },
+          { title: "Xvideos", slug: "podborki/xvideos" },
+          { title: "Агент недвижимости", slug: "podborki/agent_nedvizhimosti" },
+          { title: "Анал", slug: "podborki/anal" },
+          { title: "анальная пробка", slug: "podborki/anal_naya_probka" },
+          { title: "Анилингус", slug: "podborki/anilingus" },
+          { title: "Аппетитные", slug: "podborki/appetitnye" },
+          { title: "Африканское", slug: "podborki/afrikanskoe" },
+          { title: "Близняшки", slug: "podborki/bliznyashki" },
+          { title: "Блондинки", slug: "podborki/blondinki" },
+          { title: "Богатая леди", slug: "podborki/bogataya_ledi" },
+          { title: "Боевик", slug: "podborki/boevik" },
+          { title: "Большие дойки", slug: "podborki/bol_shie_dojki" },
+          { title: "Большие женщины", slug: "podborki/bol_shie_zhenwiny" },
+          { title: "Большие задницы", slug: "podborki/bol_shie_zadnicy" },
+          { title: "Большие клиторы", slug: "podborki/bol_shie_klitory" },
+          { title: "Большие Члены", slug: "podborki/bolshie_chleny" },
+          { title: "Большой бюджет", slug: "podborki/bol_shoj_byudzhet" },
+          { title: "Бондаж", slug: "podborki/bondazh" },
+          { title: "Бразильское-порно", slug: "podborki/brazil_skoe-porno" },
+          { title: "Бритые киски", slug: "podborki/britye_kiski" },
+          { title: "Брюнетки", slug: "podborki/bryunetki" },
+          { title: "Бывшие", slug: "podborki/byvshie" },
+          { title: "В бане", slug: "podborki/v_bane" },
+          { title: "В бикини", slug: "podborki/v_bikini" },
+          { title: "В Ванной", slug: "podborki/v_vannoj" },
+          { title: "В клубе", slug: "podborki/v_klube" },
+          { title: "В лифте", slug: "podborki/v_lifte" },
+          { title: "В машине", slug: "podborki/v_mashine" },
+          { title: "В офисе", slug: "podborki/v_ofise" },
+          { title: "В Очках", slug: "podborki/v_ochkah" },
+          { title: "В Поезде", slug: "podborki/v_poezde" },
+          { title: "В прачечной", slug: "podborki/v_prachechnoj" },
+          { title: "В примерочной", slug: "podborki/v_primerochnoj" },
+          { title: "В самолете", slug: "podborki/v_samolete" },
+          { title: "В Юбке", slug: "podborki/v_yubke" },
+          { title: "Вампиры", slug: "podborki/vampiry" },
+          { title: "Великобритания", slug: "podborki/velikobritaniya" },
+          { title: "Вестерн", slug: "podborki/vestern" },
+          { title: "Вечеринка", slug: "podborki/vecherinka" },
+          { title: "Военный", slug: "podborki/voennyj" },
+          { title: "Возбужденная", slug: "podborki/vozbuzhdennaya" },
+          { title: "Волосатые", slug: "podborki/volosatye" },
+          { title: "Высокие женщины", slug: "podborki/vysokie_zhenwiny" },
+          { title: "Гангбанг", slug: "podborki/gangbang" },
+          { title: "Германия", slug: "podborki/germaniya" },
+          { title: "Гламурные", slug: "podborki/glamurnye" },
+          { title: "Глубокая глотка", slug: "podborki/glubokaya_glotka" },
+          { title: "Горячая", slug: "podborki/goryachaya" },
+          { title: "Госпожа", slug: "podborki/gospozha" },
+          { title: "Греция", slug: "podborki/greciya" },
+          { title: "Двойное Проникновение", slug: "podborki/dvojnoe_proniknovenie" },
+          { title: "Девушка сверху", slug: "podborki/devushka_sverhu" },
+          { title: "Девушки кончают", slug: "podborki/devushki_konchayut" },
+          { title: "Деревенский-секс", slug: "podborki/derevenskij-seks" },
+          { title: "Дикий секс", slug: "podborki/dikij_seks" },
+          { title: "Дилдо", slug: "podborki/dildo" },
+          { title: "Длинные волосы", slug: "podborki/dlinnye_volosy" },
+          { title: "Документальное", slug: "podborki/dokumentalnoe" },
+          { title: "Домашнее", slug: "podborki/domashnee" },
+          { title: "Домохозяйки", slug: "podborki/domohozyajki" },
+          { title: "Европейское", slug: "podborki/evropejskoe" },
+          { title: "Жмж", slug: "podborki/zhmzh" },
+          { title: "За деньги", slug: "podborki/za_den_gi" },
+          { title: "За кадром", slug: "podborki/za_kadrom" },
+          { title: "Заставила лизать", slug: "podborki/zastavila_lizat" },
+          { title: "Звезды", slug: "podborki/zvezdy" },
+          { title: "Зрелая с молодым", slug: "podborki/zrelaya_s_molodym" },
+          { title: "Зрелые и молодые женщины", slug: "podborki/zrelye_i_molodye_zhenwiny" },
+          { title: "Зрелые мамки", slug: "podborki/zrelye_mamki" },
+          { title: "Из задницы в рот", slug: "podborki/iz_zadnicy_v_rot" },
+          { title: "Измена", slug: "podborki/izmena" },
+          { title: "Индийское", slug: "podborki/indijskoe" },
+          { title: "Интимные стрижки", slug: "podborki/intimnye_strizhki" },
+          { title: "Испания", slug: "podborki/ispaniya" },
+          { title: "Историческое", slug: "podborki/istoricheskoe" },
+          { title: "Италия", slug: "podborki/italiya" },
+          { title: "Камера", slug: "podborki/kamera" },
+          { title: "Кастинг", slug: "podborki/kasting" },
+          { title: "Кинофильмы", slug: "podborki/kinofilmy" },
+          { title: "Китай", slug: "podborki/kitaj" },
+          { title: "Комедия", slug: "podborki/komediya" },
+          { title: "Кончают внутрь", slug: "podborki/konchayut_vnutr" },
+          { title: "Кончил в рот", slug: "podborki/konchil_v_rot" },
+          { title: "Копы", slug: "podborki/kopy" },
+          { title: "Короткая стрижка", slug: "podborki/korotkaya_strizhka" },
+          { title: "Косички", slug: "podborki/kosichki" },
+          { title: "Космос", slug: "podborki/kosmos" },
+          { title: "Красивый секс", slug: "podborki/krasivyj_seks" },
+          { title: "Красотки", slug: "podborki/krasotki" },
+          { title: "Кремпай", slug: "podborki/krempaj" },
+          { title: "Крупным планом", slug: "podborki/krupnym_planom" },
+          { title: "Куни", slug: "podborki/kuni" },
+          { title: "Латекс и кожа", slug: "podborki/lateks_i_kozha" },
+          { title: "Латинки", slug: "podborki/latinki" },
+          { title: "Лосины и Легинсы", slug: "podborki/losiny_i_leginsy" },
+          { title: "Любительское", slug: "podborki/lyubitel_skoe" },
+          { title: "Любовные треугольники", slug: "podborki/lyubovnye_treugol_niki" },
+          { title: "Маленькие сиськи", slug: "podborki/malen_kie_sis_ki" },
+          { title: "Масло", slug: "podborki/maslo" },
+          { title: "Массаж", slug: "podborki/massazh" },
+          { title: "Мастурбация", slug: "podborki/masturbaciya" },
+          { title: "Мачеха", slug: "podborki/macheha" },
+          { title: "Медсестры", slug: "podborki/medsestry" },
+          { title: "Межрассовый-секс", slug: "podborki/mezhrassovyj-seks" },
+          { title: "Месть", slug: "podborki/mest" },
+          { title: "Мжм", slug: "podborki/mzhm" },
+          { title: "Милфы", slug: "podborki/milfy" },
+          { title: "Минет", slug: "podborki/minet" },
+          { title: "Мобильное порно", slug: "podborki/mobilnoe_porno" },
+          { title: "Монашки", slug: "podborki/monashki" },
+          { title: "Мускулистые мужчины", slug: "podborki/muskulistye_muzhchiny" },
+          { title: "На кухне", slug: "podborki/na_kuhne" },
+          { title: "На пляже", slug: "podborki/na_plyazhe" },
+          { title: "На приеме у врача", slug: "podborki/na_prieme_u_vracha" },
+          { title: "На природе", slug: "podborki/na_prirode" },
+          { title: "На реальных событиях", slug: "podborki/na_real_nyh_sobytiyah" },
+          { title: "Натуральные сиськи", slug: "podborki/natural_nye_sis_ki" },
+          { title: "Невесты", slug: "podborki/nevesty" },
+          { title: "Негритянки", slug: "podborki/negrityanki" },
+          { title: "Нежный секс", slug: "podborki/nezhnyj_seks" },
+          { title: "Ненасытная", slug: "podborki/nenasytnaya" },
+          { title: "Нижнее Белье", slug: "podborki/nizhnee_bel_e" },
+          { title: "Нимфоманка", slug: "podborki/nimfomanka" },
+          { title: "Новый год", slug: "podborki/novyj_god" },
+          { title: "Няня", slug: "podborki/nyanya" },
+          { title: "Огромная задница", slug: "podborki/ogromnaya_zadnica" },
+          { title: "Огромные сиськи", slug: "podborki/ogromnye_sis_ki" },
+          { title: "Оргазм", slug: "podborki/orgazm" },
+          { title: "Оргия", slug: "podborki/orgiya" },
+          { title: "От первого лица", slug: "podborki/ot_pervogo_lica" },
+          { title: "Отель и Мотель", slug: "podborki/otel_i_motel" },
+          { title: "Пакистанское", slug: "podborki/pakistanskoe" },
+          { title: "Папочки", slug: "podborki/papochki" },
+          { title: "Пара", slug: "podborki/para" },
+          { title: "Пародии", slug: "podborki/parodii" },
+          { title: "Пикап", slug: "podborki/pikap" },
+          { title: "По телефону", slug: "podborki/po_telefonu" },
+          { title: "Подвал и темная комната", slug: "podborki/podval_i_temnaya_komnata" },
+          { title: "Подглядывание", slug: "podborki/podglyadyvanie" },
+          { title: "Поза 69", slug: "podborki/poza_69" },
+          { title: "Политика", slug: "podborki/politika" },
+          { title: "Попки", slug: "podborki/popki" },
+          { title: "Популярное у женщин", slug: "podborki/populyarnoe_u_zhenwin" },
+          { title: "Порно видео", slug: "podborki/porno_video" },
+          { title: "Порно с криками", slug: "podborki/porno_s_krikami" },
+          { title: "Порно фильмы", slug: "podborki/porno_filmy" },
+          { title: "Порно фильмы HD", slug: "podborki/porno_hd" },
+          { title: "Поцелуи", slug: "podborki/pocelui" },
+          { title: "Премиум", slug: "podborki/premium" },
+          { title: "Прямой эфир", slug: "podborki/pryamoj_efir" },
+          { title: "Публичное", slug: "podborki/publichnoe" },
+          { title: "Развратный секс", slug: "podborki/razvratnyj_seks" },
+          { title: "Раком", slug: "podborki/rakom" },
+          { title: "Реальный секс", slug: "podborki/real_nyj_seks" },
+          { title: "Ретро и Классика", slug: "podborki/retro_i_klassika" },
+          { title: "Ретро_Лесбиянки", slug: "podborki/retro_lesbiyanki" },
+          { title: "Романтические фильмы", slug: "podborki/romanticheskie_fil_my" },
+          { title: "Русалки", slug: "podborki/rusalki" },
+          { title: "Русские Мамки", slug: "podborki/russkie_mamki" },
+          { title: "Русские субтитры", slug: "podborki/russkie_subtitry" },
+          { title: "Русское порно", slug: "podborki/russkoe_porno_video" },
+          { title: "Рыжие", slug: "podborki/ryzhie" },
+          { title: "С подругой сестры", slug: "podborki/s_podrugoj_sestry" },
+          { title: "с разговорами", slug: "podborki/s_razgovorami" },
+          { title: "С сюжетом", slug: "podborki/s_syuzhetom" },
+          { title: "Сантехник", slug: "podborki/santehnik" },
+          { title: "Секретарши", slug: "podborki/sekretarshi" },
+          { title: "Секс в колледже", slug: "podborki/seks_v_kolledzhe" },
+          { title: "Секс в общаге", slug: "podborki/seks_v_obwage" },
+          { title: "Секс в одежде", slug: "podborki/seks_v_odezhde" },
+          { title: "Секс в презервативе", slug: "podborki/seks_v_prezervative" },
+          { title: "Секс втроем", slug: "podborki/seks_vtroem" },
+          { title: "Секс друзей", slug: "podborki/seks_druzej" },
+          { title: "Секс игрушки", slug: "podborki/seks_igrushki" },
+          { title: "Сексуальные", slug: "podborki/seksual_nye" },
+          { title: "Сериалы", slug: "podborki/serialy" },
+          { title: "Сидение на лице", slug: "podborki/sidenie_na_lice" },
+          { title: "Силиконовые сиськи", slug: "podborki/silikonovye_sis_ki" },
+          { title: "Сказки", slug: "podborki/skazki" },
+          { title: "Сквирт", slug: "podborki/skvirt" },
+          { title: "Скрытый секс", slug: "podborki/skrytyj_seks" },
+          { title: "Соблазняющие", slug: "podborki/soblaznyayuwie" },
+          { title: "Соло", slug: "podborki/solo" },
+          { title: "Соседка", slug: "podborki/sosedka" },
+          { title: "Сперма", slug: "podborki/sperma" },
+          { title: "Спортсменки", slug: "podborki/sportsmenki" },
+          { title: "Страпон", slug: "podborki/strapon" },
+          { title: "Страстный секс", slug: "podborki/strastnyj_seks" },
+          { title: "Стриптиз", slug: "podborki/striptiz" },
+          { title: "Студентки", slug: "podborki/studentki" },
+          { title: "Стюардессы", slug: "podborki/styuardessy" },
+          { title: "Супергерои", slug: "podborki/supergeroi" },
+          { title: "Тату", slug: "podborki/tatu" },
+          { title: "Трах между сисек", slug: "podborki/trah_mezhdu_sisek" },
+          { title: "Триллеры", slug: "podborki/trillery" },
+          { title: "Тройное проникновение", slug: "podborki/trojnoe_proniknovenie" },
+          { title: "Трусики", slug: "podborki/trusiki" },
+          { title: "Турецкое", slug: "podborki/tureckoe" },
+          { title: "Туристы", slug: "podborki/turisty" },
+          { title: "Тюрьма", slug: "podborki/tyur_ma" },
+          { title: "Тётя", slug: "podborki/tyotya" },
+          { title: "Тёща", slug: "podborki/tyowa" },
+          { title: "Униформа", slug: "podborki/uniforma" },
+          { title: "Учительница", slug: "podborki/uchitel_nica" },
+          { title: "Фантастика", slug: "podborki/fantastika" },
+          { title: "Фемботы", slug: "podborki/femboty" },
+          { title: "Фетиш", slug: "podborki/fetish" },
+          { title: "Французские", slug: "podborki/francuzskie" },
+          { title: "Худые девушки", slug: "podborki/hudye_devushki" },
+          { title: "хэллоуин", slug: "podborki/hellouin" },
+          { title: "Частное", slug: "podborki/chastnoe" },
+          { title: "Чешское", slug: "podborki/cheshskoe" },
+          { title: "Чужие-жены", slug: "podborki/chuzhie-zheny" },
+          { title: "Чулки", slug: "podborki/chulki" },
+          { title: "Шантаж и домогательство", slug: "podborki/shantazh_i_domogatel_stvo" },
+          { title: "Швеция", slug: "podborki/shveciya" },
+          { title: "Шлюхи", slug: "podborki/shlyuhi" },
+          { title: "Щупать или Трогать", slug: "podborki/wupat_ili_trogat" },
+          { title: "Эротика HD", slug: "podborki/erotika_hd" },
+          { title: "Эротика с переводом", slug: "podborki/erotika_s_perevodom" },
+          { title: "Япония", slug: "podborki/yaponiya" }
+        ] }
+      ],
+      buildUrl: function (params) {
+        var base = this.baseUrl, page = params.page || 1;
+        var q = String(params.search || '').replace(/^\s+|\s+$/g, '');
+        if (q) return base + '/search-results/?search_string=' + encodeURIComponent(q) + (page > 1 ? '&p=' + (page - 1) : '');
+        var path = params.cat || params.sort || 'poslednie_postupleniya';
+        return base + '/' + path + '/' + (page > 1 ? '?p=' + (page - 1) : '');
+      },
+      abs: function (u) {
+        if (!u) return '';
+        if (/^https?:/i.test(u)) return u;
+        if (u.indexOf('//') === 0) return 'https:' + u;
+        return this.baseUrl + (u.charAt(0) === '/' ? '' : '/') + u;
+      },
+      card: function (el) {
+        var a = el.querySelector('a.item__cover'), img = el.querySelector('img.item__img');
+        if (!a || !img) return null;
+        var t = el.querySelector('.item__title'), d = el.querySelector('[itemprop="duration"]');
+        var dir = !d && /^\/?podborki\/[^\/]+\/?$/.test(a.getAttribute('href'));
+        return {
+          pisi_dir: dir ? a.getAttribute('href').replace(/^\/+|\/+$/g, '') : '',
+          name: ((t && t.textContent) || img.getAttribute('alt') || 'Видео').replace(/\s+/g, ' ').trim(),
+          picture: this.abs(img.getAttribute('data-src') || img.getAttribute('src')),
+          video: this.abs(a.getAttribute('href')),
+          time: d ? (d.getAttribute('content') || '') : '',
+          needParse: true,
+          source: 'tizam',
+          bookmark: {}
+        };
+      },
+      cards: function (nodes) {
+        var out = [], seen = {};
+        for (var i = 0; i < nodes.length; i++) {
+          var c = this.card(nodes[i]);
+          if (c && !seen[c.video]) { seen[c.video] = 1; out.push(c); }
+        }
+        return out;
+      },
+      parseList: function (html) {
+        var doc = new DOMParser().parseFromString(html, 'text/html');
+        var dirs = doc.querySelectorAll('#container .actor__cover, #container .studio-item');
+        if (dirs.length) {
+          var out = [];
+          for (var i = 0; i < dirs.length; i++) {
+            var el = dirs[i], img = el.querySelector('img');
+            var a = el.getAttribute('href') ? el : el.querySelector('a[href]');
+            var t = el.querySelector('.actor__title, .studio-item__title');
+            if (!a || !img || !t) continue;
+            var count = el.querySelector('.actor__videos span');
+            var href = a.getAttribute('href');
+            out.push({
+              name: t.textContent.trim(),
+              picture: this.abs(img.getAttribute('src')),
+              video: this.abs(href),
+              time: count ? count.textContent.trim() + ' видео' : '',
+              pisi_dir: href.replace(/^https?:\/\/[^\/]+/, '').replace(/^\/+|\/+$/g, ''),
+              source: 'tizam',
+              bookmark: {}
+            });
+          }
+          return out;
+        }
+        var nodes = doc.querySelectorAll('#container .item');
+        if (!nodes.length) {
+          var all = doc.querySelectorAll('.item.item--grid'), list = [];
+          for (var k = 0; k < all.length; k++) {
+            var p = all[k], skip = false;
+            while (p && p.getAttribute) {
+              if (/splide|new_video_area/.test(p.getAttribute('class') || '')) { skip = true; break; }
+              p = p.parentNode;
+            }
+            if (!skip) list.push(all[k]);
+          }
+          nodes = list;
+        }
+        return this.cards(nodes);
+      },
+      pages: function (html) {
+        var m = /paginator__counter[^>]*>\s*\d+\s*из\s*(\d+)/.exec(html);
+        return m ? parseInt(m[1], 10) : 1;
+      },
+      loadList: function (params, success, error) {
+        var self = this;
+        fetchText(self.buildUrl(params), function (html) {
+          var list = [], total = 1;
+          try { total = self.pages(html); list = self.parseList(html); } catch (e) { }
+          if (!list.length || (params.page || 1) > total) { error(); return; }
+          success({ results: Utils.fixList(list), collection: true, total_pages: total });
+        }, function () { error(); });
+      },
+      getVideoUrl: function (element, success, error) {
+        var self = this;
+        fetchText(element.video, function (html) {
+          var doc = new DOMParser().parseFromString(html, 'text/html');
+          var nodes = doc.querySelectorAll('video source[src]'), found = [], map = {};
+          for (var i = 0; i < nodes.length; i++) {
+            found.push({ q: parseInt(nodes[i].getAttribute('data-res'), 10) || 480, u: self.abs(nodes[i].getAttribute('src')) });
+          }
+          found.sort(function (a, b) { return b.q - a.q; });
+          found.forEach(function (f) { map[f.q + 'p'] = f.u; });
+          var url = qualityDefault(map);
+          if (!url) { error('Tizam: на странице нет видео (возможно, premium)'); return; }
+          success(url, map, { headers: { 'Referer': self.baseUrl + '/' } });
+        }, function () {
+          error('Tizam: ошибка загрузки страницы');
+        });
+      }
+    },
     ebalovo: {
       name: 'Ebalovo',
       baseUrl: 'https://mod.ebalovo.click',
@@ -11885,6 +12289,37 @@
         return list;
       }
     });
+    R.register(['tizam'], {
+      performersTitle: 'Модели, студии и теги',
+      performersLoader: 'Показать модели и теги видео…',
+      performersEmpty: 'У видео нет моделей и тегов',
+      related: function (html, pageUrl) {
+        var a = html.indexOf('Похожие фильмы');
+        if (a < 0) return [];
+        var b = html.indexOf('Популярные фильмы', a);
+        var doc = R.doc(html.substring(a, b > a ? b : html.length));
+        return Sources.tizam.cards(doc.querySelectorAll('.item'))
+          .filter(function (c) { return !sameVideo(c.video, pageUrl); });
+      },
+      performers: function (html) {
+        var doc = R.doc(html), out = [];
+        var links = [].slice.call(doc.querySelectorAll('#tab-01 a.actor__cover'), 0, 6)
+          .concat([].slice.call(doc.querySelectorAll('.film__tags a[href*="/podborki/"]')));
+        for (var i = 0; i < links.length; i++) {
+          var uri = (links[i].getAttribute('href') || '').replace(/^https?:\/\/[^\/]+/, '').replace(/^\/+|\/+$/g, '');
+          var t = links[i].querySelector('.actor__title');
+          var name = ((t || links[i]).textContent || '').trim();
+          if (uri && name) out.push({ name: name, uri: uri });
+        }
+        return out;
+      },
+      performerUrl: function (uri, page) { return Sources.tizam.baseUrl + '/' + uri + '/' + (page > 1 ? '?p=' + (page - 1) : ''); },
+      performerList: function (text, url) {
+        var pm = /[?&]p=(\d+)/.exec(url);
+        if (pm && parseInt(pm[1], 10) >= Sources.tizam.pages(text)) return [];
+        return Sources.tizam.parseList(text);
+      }
+    });
   })(window.PisiRelated);
   Object.keys(Sources).forEach(function (key) {
     var src = Sources[key];
@@ -12063,6 +12498,7 @@
     porno666: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="7"/><path d="M7 7L5 3l4 2M17 7l2-4-4 2"/><polygon points="10.5 10.5 15 13 10.5 15.5" fill="currentColor" stroke="none"/></svg>',
     tnaflix: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 4v16M18 4v16M2 9h4M18 9h4M2 15h4M18 15h4"/><polygon points="10 9.5 15 12 10 14.5" fill="currentColor" stroke="none"/></svg>',
     pornone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10.5 8.5l2-1v9"/></svg>',
+    tizam: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 9h8M12 9v7"/></svg>',
     ebalovo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 8.5H9.5v7H15M9.5 12H14"/></svg>',
     tvoeporno: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 9h8M12 9v7"/></svg>',
     pornk: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 16V8h3.5a2.2 2.2 0 0 1 0 4.4H9"/></svg>',
@@ -12791,8 +13227,18 @@
       card.onMenu = function (target, card_data) {
         return Utils.menu(target, card_data, object.sourceKey === 'bookmarks' ? Utils.refreshBookmarks : null);
       };
+      if (element && element.pisi_dir) card.onMenu = function () { };
       card.onEnter = function () {
         Utils.hidePreview();
+        if (element && element.pisi_dir) {
+          Lampa.Activity.push({
+            title: (Sources[element.source] ? Sources[element.source].name : '') + ' - ' + element.name,
+            url: element.source, sourceKey: element.source, cat: element.pisi_dir,
+            plat: '', sort: '', search: '',
+            component: 'pisi_view_' + Defined.use_api, page: 1
+          });
+          return;
+        }
         if (element && element.pisi_model) {
           Lampa.Activity.push({
             title: (Sources[element.source] ? Sources[element.source].name : '') + ' - ' + element.name,
