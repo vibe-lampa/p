@@ -4,7 +4,7 @@
   if (window.cvh_plugin) return;
   window.cvh_plugin = true;
 
-  var VERSION = '2.0.6';
+  var VERSION = '2.0.7';
   var API_DEFAULT = 'https://plapi.cdnvideohub.com/api/v1/player/sv';
   var CFG = {
     pub: '747',
@@ -968,7 +968,7 @@
       type: 'video',
       version: VERSION,
       name: 'CDNVideoHub',
-      description: 'Прямой парсинг CDNVideoHub без сервера',
+      description: '',
       onContextMenu: function () {
         return { name: 'Смотреть (CVH)', description: '' };
       },
