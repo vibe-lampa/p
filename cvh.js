@@ -4,7 +4,7 @@
   if (window.cvh_plugin) return;
   window.cvh_plugin = true;
 
-  var VERSION = '2.0.4';
+  var VERSION = '2.0.6';
   var API_DEFAULT = 'https://plapi.cdnvideohub.com/api/v1/player/sv';
   var CFG = {
     pub: '747',
@@ -914,7 +914,7 @@
     '.cvh-stage{box-sizing:border-box;padding:0 1em;overflow:hidden}',
     '.cvh-top{display:flex}',
     '.cvh-chip{box-sizing:border-box;flex:1 1 0;min-width:0;margin:0 .3em .5em;padding:.5em .8em;border-radius:.6em;background:rgba(255,255,255,.07);border:2px solid transparent}',
-    '.cvh-chip span,.cvh-chip b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.cvh-chip span,.cvh-chip b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.4}',
     '.cvh-chip span{opacity:.6;font-size:.85em}',
     '.cvh-list{box-sizing:border-box;overflow-x:hidden;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:.2em .3em 1.5em}',
     '.cvh-list::-webkit-scrollbar{display:none}',
