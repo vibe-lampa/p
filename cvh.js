@@ -719,7 +719,6 @@
           }
           playlist.push(c);
         });
-        if (playlist.length > 1) first.playlist = playlist;
         current = first;
 
         history();
@@ -728,7 +727,12 @@
         save({ season: el.season, episode: el.episode, voice: el.voice });
         CVH_ON = true;
         noReferrer(true);
-        Lampa.Player.play(first);
+        // в плеер отдаём копию: сама серия лежит в playlist, и ссылка playlist на себя
+        // ломает JSON.stringify при запуске системного/внешнего плеера
+        var data = {};
+        for (var k in first) data[k] = first[k];
+        if (playlist.length > 1) data.playlist = playlist;
+        Lampa.Player.play(data);
         Lampa.Player.playlist(playlist);
         watchPlayer();
       }
